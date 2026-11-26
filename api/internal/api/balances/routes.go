@@ -15,7 +15,6 @@ import (
 	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 )
 
-// Service is the API layer's view of the balance service.
 type Service interface {
 	GetBalances(ctx context.Context, input balanceservice.BalancesInput) (balanceservice.BalancesOutput, error)
 	GetGroupBalances(ctx context.Context, input balanceservice.GroupBalancesInput) (balanceservice.GroupBalancesOutput, error)

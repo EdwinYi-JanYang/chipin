@@ -17,7 +17,6 @@ import (
 
 const dateLayout = "2006-01-02"
 
-// Service is the API layer's view of the insights service.
 type Service interface {
 	GetInsights(ctx context.Context, input insightservice.InsightsInput) (insightservice.InsightsOutput, error)
 	GetGroupTotals(ctx context.Context, input insightservice.GroupTotalsInput) (insightservice.GroupTotalsOutput, error)

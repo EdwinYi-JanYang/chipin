@@ -146,7 +146,6 @@ func TestAgentAuthRepositoryImplRegistrationLifecycleIntegration(t *testing.T) {
 		TokenHash: "agent-api-key-hash",
 		Prefix:    "cik_agent123",
 		CreatedAt: pgtypeTimestamptz(now),
-		// A NULL RevokedAt means the credential is still live.
 		RevokedAt: pgtype.Timestamptz{},
 	}, storedKey))
 
@@ -237,8 +236,6 @@ func TestAgentAuthRepositoryImplClaimAttemptLifecycleIntegration(t *testing.T) {
 	require.Empty(t, cmp.Diff(created, guessed, cmpopts.IgnoreFields(domainagentauth.ClaimAttempt{}, "FailedAttemptCount")))
 	require.Equal(t, 1, guessed.FailedAttemptCount)
 
-	// The budget lives in the update, so the attempt runs out of guesses no
-	// matter how many callers hold the token.
 	for count := 2; count <= domainagentauth.MaxUserCodeAttempts; count++ {
 		consumed, consumeErr := repo.ConsumeClaimAttemptGuess(ctx, domainagentauth.ClaimAttempt{ID: attemptID, ClaimAttemptTokenHash: "attempt-token-hash"})
 		require.NoError(t, consumeErr)
@@ -362,8 +359,6 @@ func TestAgentAuthRepositoryImplCompleteClaimIntegration(t *testing.T) {
 		require.NoError(t, err)
 	}
 
-	// A registration claimed by somebody else mid-request rolls the attempt
-	// completion back, so the confirming user can still try again.
 	contestedClaimedAt := now.Add(time.Second)
 	_, claimErr := repo.ClaimRegistration(ctx, domainagentauth.Registration{
 		ID:              contestedRegistrationID,
@@ -384,7 +379,6 @@ func TestAgentAuthRepositoryImplCompleteClaimIntegration(t *testing.T) {
 	require.NoError(t, rollbackErr)
 	require.Nil(t, rolledBack.CompletedAt)
 
-	// The happy path completes the attempt and claims the registration together.
 	claimed, completeErr := repo.CompleteClaim(ctx, domainagentauth.ClaimAttempt{ID: attemptID, CompletedAt: &completedAt}, domainagentauth.Registration{
 		ID:              registrationID,
 		ClaimedAt:       &completedAt,
@@ -453,7 +447,6 @@ func TestAgentAuthRepositoryImplReplaceClaimAttemptIntegration(t *testing.T) {
 	})
 	require.NoError(t, firstErr)
 
-	// A retry replaces the live attempt and expires the one it superseded.
 	secondAt := now.Add(time.Minute)
 	replaced, replaceErr := repo.ReplaceClaimAttempt(ctx, domainagentauth.Registration{ID: registrationID}, domainagentauth.ClaimAttempt{
 		ID:                    secondAttemptID,
@@ -480,7 +473,6 @@ func TestAgentAuthRepositoryImplReplaceClaimAttemptIntegration(t *testing.T) {
 	})
 	require.ErrorIs(t, missingReplaceErr, domainagentauth.ErrRegistrationNotFound)
 
-	// Two retries at the same time still leave exactly one live attempt.
 	concurrentAt := now.Add(2 * time.Minute)
 	var waitGroup sync.WaitGroup
 	for _, attemptID := range concurrentAttemptIDs {

@@ -13,7 +13,6 @@ import (
 	peopleservice "github.com/pl3lee/chipin/api/internal/service/people"
 )
 
-// Service is the API layer's view of the people service.
 type Service interface {
 	Search(ctx context.Context, input peopleservice.SearchPeopleInput) (peopleservice.SearchPeopleOutput, error)
 	UpdatePerson(ctx context.Context, input peopleservice.UpdatePersonInput) (peopleservice.UpdatePersonOutput, error)

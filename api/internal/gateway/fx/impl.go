@@ -18,13 +18,10 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-// CacheTTL is how long a base currency's rates stay in Redis.
 const CacheTTL = 12 * time.Hour
 
 const maxResponseBytes = 1 << 20
 
-// FXGatewayImpl fetches rates from a Frankfurter-compatible provider and keeps
-// them in Redis for twelve hours per base currency.
 type FXGatewayImpl struct {
 	baseURL     string
 	redisClient redis.Cmdable

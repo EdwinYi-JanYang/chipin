@@ -16,7 +16,6 @@ import (
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
 )
 
-// LedgerEntryRepository loads the entries and people insights need.
 type LedgerEntryRepository interface {
 	ListEntriesForPerson(ctx context.Context, personID uuid.UUID) ([]domainbalance.Entry, error)
 	ListEntriesByGroup(ctx context.Context, groupID uuid.UUID) ([]domainbalance.Entry, error)
@@ -26,7 +25,6 @@ type LedgerEntryRepository interface {
 	ListPersons(ctx context.Context, personIDs []uuid.UUID) ([]domainuser.User, error)
 }
 
-// FXGateway converts one currency into another through exact decimal rates.
 type FXGateway interface {
 	GetRates(ctx context.Context, base money.Currency) (domainfx.Rates, error)
 }
@@ -41,13 +39,11 @@ type InsightsInput struct {
 	DateTo          time.Time
 }
 
-// CategoryAmount is one category's share of my spending.
 type CategoryAmount struct {
 	Category    category.ID
 	AmountMinor int64
 }
 
-// MonthAmount is one calendar month's share and payment totals.
 type MonthAmount struct {
 	Month        string
 	MyShareMinor int64
@@ -66,7 +62,6 @@ type InsightsOutput struct {
 	TopExpenses  []domainexpense.Expense
 }
 
-// GroupTotalsInput asks for one group's spend and member totals.
 type GroupTotalsInput struct {
 	ViewerID uuid.UUID
 	GroupID  uuid.UUID
@@ -74,21 +69,18 @@ type GroupTotalsInput struct {
 	DateTo   time.Time
 }
 
-// GroupTotalMember is one member's paid and share amounts in one currency.
 type GroupTotalMember struct {
 	Person     domainuser.User
 	PaidMinor  int64
 	ShareMinor int64
 }
 
-// GroupTotal is one currency's group spend plus its member breakdown.
 type GroupTotal struct {
 	Currency   money.Currency
 	SpentMinor int64
 	Members    []GroupTotalMember
 }
 
-// GroupTotalsOutput is the group totals view, one row per currency.
 type GroupTotalsOutput struct {
 	Totals []GroupTotal
 }

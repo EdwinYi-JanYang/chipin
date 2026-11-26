@@ -34,8 +34,6 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
-// Dependencies are the services the HTTP layer composes. Feature packages add a
-// field here and are wired in RegisterRoutes; nothing else in the router changes.
 type Dependencies struct {
 	AuthService      sharedapi.AuthService
 	AgentAuthService sharedapi.AgentAuthService
@@ -55,9 +53,6 @@ type Dependencies struct {
 	LocalSession     LocalSessionCreator
 }
 
-// RegisterRoutes registers every feature package's routes. Each package owns its
-// own paths and request/response types, so adding a feature is a one-line change
-// here plus its Dependencies field.
 func RegisterRoutes(api huma.API, cfg config.Config, deps Dependencies) {
 	healthapi.RegisterRoutes(api)
 	authapi.RegisterRoutesWithConfig(api, cfg, deps.AuthService)

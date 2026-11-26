@@ -7,8 +7,6 @@ import (
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
 )
 
-// Person is the shared Person shape: { id, name, email, avatar_url,
-// is_placeholder }.
 type Person struct {
 	ID            string  `json:"id"`
 	Name          string  `json:"name"`
@@ -17,7 +15,6 @@ type Person struct {
 	IsPlaceholder bool    `json:"is_placeholder"`
 }
 
-// New maps a domain user onto the shared Person shape.
 func New(user domainuser.User) Person {
 	return Person{
 		ID:            user.ID.String(),

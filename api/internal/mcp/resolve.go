@@ -14,10 +14,8 @@ import (
 	peopleservice "github.com/pl3lee/chipin/api/internal/service/people"
 )
 
-// ClosestLimit is how many suggestions a missing reference offers.
 const ClosestLimit = 5
 
-// MeAlias is the reference that resolves to the calling person.
 const MeAlias = "me"
 
 type candidate struct {
@@ -67,7 +65,6 @@ func (r *resolver) remember(users ...domainuser.User) {
 	}
 }
 
-// knownPerson returns a person this call already resolved.
 func (r *resolver) knownPerson(id uuid.UUID) (domainuser.User, bool) {
 	user, ok := r.known[id]
 
@@ -94,7 +91,6 @@ func (r *resolver) friendPool(ctx context.Context) ([]domainuser.User, error) {
 	return r.friends, nil
 }
 
-// person resolves one person reference.
 func (r *resolver) person(ctx context.Context, ref string) (domainuser.User, error) {
 	trimmed := strings.TrimSpace(ref)
 	if trimmed == "" {
@@ -179,7 +175,6 @@ func (r *resolver) groupList(ctx context.Context) ([]domaingroup.Group, error) {
 	return r.groupsByUser, nil
 }
 
-// group resolves one group reference by id or by exact case-insensitive name.
 func (r *resolver) group(ctx context.Context, ref string) (domaingroup.Group, error) {
 	trimmed := strings.TrimSpace(ref)
 	if trimmed == "" {
@@ -235,7 +230,6 @@ func (r *resolver) rememberGroup(group domaingroup.Group) {
 	}
 }
 
-// category resolves a category by id or label.
 func category(ref string) (domaincategory.Category, error) {
 	trimmed := strings.TrimSpace(ref)
 	if trimmed == "" {

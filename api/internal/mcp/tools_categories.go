@@ -9,7 +9,6 @@ import (
 	domaincategory "github.com/pl3lee/chipin/api/internal/domain/category"
 )
 
-// ListCategoriesResult is the fixed category list.
 type ListCategoriesResult struct {
 	Categories []CategoryView `json:"categories"`
 }

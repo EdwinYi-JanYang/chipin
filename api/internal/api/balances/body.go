@@ -6,13 +6,11 @@ import (
 	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 )
 
-// MoneyBody is the Money shape { currency, amount_minor }.
 type MoneyBody struct {
 	Currency    string `json:"currency"`
 	AmountMinor int64  `json:"amount_minor"`
 }
 
-// CurrencyTotalBody is one currency's owed and owing totals.
 type CurrencyTotalBody struct {
 	Currency      string `json:"currency"`
 	OwedToMeMinor int64  `json:"owed_to_me_minor"`
@@ -20,7 +18,6 @@ type CurrencyTotalBody struct {
 	NetMinor      int64  `json:"net_minor"`
 }
 
-// ConvertedTotalBody is the overall position in the person's default currency.
 type ConvertedTotalBody struct {
 	Currency      string `json:"currency"`
 	OwedToMeMinor int64  `json:"owed_to_me_minor"`
@@ -29,19 +26,16 @@ type ConvertedTotalBody struct {
 	RatesDate     string `json:"rates_date"`
 }
 
-// FriendBalanceBody is one person's balance with me, per currency.
 type FriendBalanceBody struct {
 	Person   persontransport.Person `json:"person"`
 	Balances []MoneyBody            `json:"balances"`
 }
 
-// GroupBalanceBody is my balance in one group, per currency.
 type GroupBalanceBody struct {
 	GroupID  string      `json:"group_id"`
 	Balances []MoneyBody `json:"balances"`
 }
 
-// BalancesResponseBody is the dashboard's balance summary.
 type BalancesResponseBody struct {
 	Totals    []CurrencyTotalBody `json:"totals"`
 	Converted *ConvertedTotalBody `json:"converted"`
@@ -49,13 +43,11 @@ type BalancesResponseBody struct {
 	Groups    []GroupBalanceBody  `json:"groups"`
 }
 
-// MemberBalancesBody is one group member's net position.
 type MemberBalancesBody struct {
 	Person   persontransport.Person `json:"person"`
 	Balances []MoneyBody            `json:"balances"`
 }
 
-// DebtBody is a directed amount one person owes another.
 type DebtBody struct {
 	From        persontransport.Person `json:"from"`
 	To          persontransport.Person `json:"to"`
@@ -63,21 +55,18 @@ type DebtBody struct {
 	AmountMinor int64                  `json:"amount_minor"`
 }
 
-// GroupBalancesResponseBody is one group's balances view.
 type GroupBalancesResponseBody struct {
 	Members    []MemberBalancesBody `json:"members"`
 	Debts      []DebtBody           `json:"debts"`
 	Simplified bool                 `json:"simplified"`
 }
 
-// GroupBalanceLineBody is the part of a friend balance one group produced.
 type GroupBalanceLineBody struct {
 	GroupID   string      `json:"group_id"`
 	GroupName string      `json:"group_name"`
 	Balances  []MoneyBody `json:"balances"`
 }
 
-// FriendBalanceResponseBody explains a friend balance by group and direct entries.
 type FriendBalanceResponseBody struct {
 	Person   persontransport.Person `json:"person"`
 	Balances []MoneyBody            `json:"balances"`
@@ -85,7 +74,6 @@ type FriendBalanceResponseBody struct {
 	Direct   []MoneyBody            `json:"direct"`
 }
 
-// SuggestionBody is one debt I can record a payment for.
 type SuggestionBody struct {
 	From        persontransport.Person `json:"from"`
 	To          persontransport.Person `json:"to"`
@@ -94,7 +82,6 @@ type SuggestionBody struct {
 	GroupID     *string                `json:"group_id"`
 }
 
-// SettleUpResponseBody lists the debts I can settle.
 type SettleUpResponseBody struct {
 	Suggestions []SuggestionBody `json:"suggestions"`
 }

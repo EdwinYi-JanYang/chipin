@@ -12,7 +12,6 @@ import (
 	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
 )
 
-// Service is the API layer's view of the group service.
 type Service interface {
 	ListGroups(ctx context.Context, input groupservice.ListGroupsInput) (groupservice.ListGroupsOutput, error)
 	GetGroup(ctx context.Context, input groupservice.GetGroupInput) (groupservice.GetGroupOutput, error)

@@ -9,12 +9,10 @@ import (
 	peopleservice "github.com/pl3lee/chipin/api/internal/service/people"
 )
 
-// ListFriendsResult is everyone the caller can share an expense with.
 type ListFriendsResult struct {
 	Friends []PersonView `json:"friends"`
 }
 
-// AddFriendResult is the friend that was added or found.
 type AddFriendResult struct {
 	Person PersonView `json:"person"`
 }

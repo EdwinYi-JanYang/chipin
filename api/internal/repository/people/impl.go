@@ -20,7 +20,6 @@ func NewPeopleRepository(queries *sqlc.Queries) *PeopleRepositoryImpl {
 	return &PeopleRepositoryImpl{queries: queries}
 }
 
-// ListFriends returns every explicit friend sorted by name.
 func (r *PeopleRepositoryImpl) ListFriends(ctx context.Context, userID uuid.UUID) ([]domainuser.User, error) {
 	rows, err := r.queries.ListFriends(ctx, pgtypeUUID(userID))
 	if err != nil {
@@ -35,7 +34,6 @@ func (r *PeopleRepositoryImpl) ListFriends(ctx context.Context, userID uuid.UUID
 	return friends, nil
 }
 
-// SearchPeople returns friends and current co-members matching name or email.
 func (r *PeopleRepositoryImpl) SearchPeople(ctx context.Context, userID uuid.UUID, query string) ([]domainuser.User, error) {
 	rows, err := r.queries.SearchPeople(ctx, sqlc.SearchPeopleParams{
 		UserID: pgtypeUUID(userID),
@@ -90,7 +88,6 @@ func (r *PeopleRepositoryImpl) IsFriend(ctx context.Context, userAID, userBID uu
 	return exists, nil
 }
 
-// IsKnownPerson reports whether the person is a friend or a current co-member.
 func (r *PeopleRepositoryImpl) IsKnownPerson(ctx context.Context, userID, personID uuid.UUID) (bool, error) {
 	known, err := r.queries.IsKnownPerson(ctx, sqlc.IsKnownPersonParams{
 		UserID:   pgtypeUUID(userID),
@@ -126,7 +123,6 @@ func (r *PeopleRepositoryImpl) CreatePerson(ctx context.Context, person domainus
 	return toDomainPerson(row.ID, row.Email, row.GoogleSubject, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt), nil
 }
 
-// FindPersonByEmail resolves a person by their normalized email.
 func (r *PeopleRepositoryImpl) FindPersonByEmail(ctx context.Context, email string) (domainuser.User, error) {
 	row, err := r.queries.GetUserByEmail(ctx, pgtypeText(email))
 	if err != nil {

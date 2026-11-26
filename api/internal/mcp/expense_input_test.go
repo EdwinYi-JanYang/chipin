@@ -144,7 +144,6 @@ func TestBuildNewExpenseRejectsBadDate(t *testing.T) {
 	require.EqualError(t, err, "date \"20-11-2026\" must be a date in YYYY-MM-DD")
 }
 
-// domainInput is the part of a built expense the default-filling tests compare.
 type domainInput struct {
 	GroupID      string
 	Currency     string

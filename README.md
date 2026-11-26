@@ -1,36 +1,161 @@
-# chipin
+# ChipIn
 
-Split shared expenses with friends, roommates, and travel groups — without the spreadsheet.
+ChipIn records who paid for shared costs and who owes whom, for friends, households and trips.
+It is self-hostable, and agents operate it through MCP as well as people through the web app.
 
-> Status: early. Nothing shipped yet.
+ChipIn is a rebuild of a shared-expense app: a Go API, a server-rendered React Router web app,
+PostgreSQL, Redis, and an MCP server that exposes the same ledger to agents. Money is stored as
+integer minor units plus an ISO 4217 currency code, never as a float.
 
-## Idea
+## Features
 
-A rebuild of Splitwise, focused on:
+- Groups for a home, a trip, a couple or anything else, each with a default currency, a default
+  split, an invite link and a simplify-debts switch.
+- Placeholders for people who have not signed in yet, and claiming so every expense and balance
+  follows the person when they do.
+- Friends, with a balance with each friend explained by the groups and entries behind it.
+- Six split methods: equal, exact amounts, percent, shares, adjustment, and itemized.
+- Multiple payers on one expense.
+- Itemized receipts with tax, tip and fees in extras spread proportionally.
+- Receipt images and PDFs attached to an expense.
+- Comments on expenses, with comment counts and history.
+- Recurring expenses (weekly, biweekly, monthly, yearly) created by a background loop.
+- Multi-currency expenses with FX rates from Frankfurter, plus a converted total in your default
+  currency.
+- Simplified group debts, or pairwise debts when simplification is off.
+- Settle up, one-click payment suggestions, and reminders.
+- Activity feed with unread counts and per-expense history.
+- Search and filters over expenses by group, person, category, kind, text and date.
+- Insights: your share by category and month, top expenses, and per-group totals.
+- Splitwise CSV import and export, including the trailing "Total balance" row quirk.
+- API keys for non-browser access, and auth.md agent registration with its own claim ceremony.
+- MCP tools for people, groups, expenses, payments, balances and activity.
 
-- **Groups** — a trip, a household, a night out.
-- **Expenses** — who paid, who it was for, how to split it (equally, by shares, by amount, by percentage).
-- **Balances** — per group and per person, always showing who owes whom.
-- **Settle up** — record a payment and clear the debt.
-- **Simplify debts** — collapse a web of transfers into the fewest payments.
+## Stack
+
+| Layer | Technology |
+| --- | --- |
+| API | Go 1.26, Huma + Chi, sqlc, goose, mockery v3 |
+| API data | PostgreSQL 17, Redis 7 |
+| Web | React Router 7 + React 19, TanStack Query, Orval, Base UI + shadcn-style components, Tailwind CSS v4 |
+| Agents | Model Context Protocol over Streamable HTTP (`github.com/modelcontextprotocol/go-sdk`) |
+| Local tools | Air, Biome, Vitest, golangci-lint |
+| Deployment | Docker Compose, Caddy, optional Cloudflare Tunnel |
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `api/cmd/api` | API entrypoint: config, observability, repositories, services, HTTP routes |
+| `api/cmd/seed` | Local development seed |
+| `api/cmd/openapi` | OpenAPI generation |
+| `api/internal/domain` | Domain objects and pure math (`money`, `split`, `ledger`, `category`, `splitwisecsv`) |
+| `api/internal/service` | Application behavior |
+| `api/internal/repository` | PostgreSQL and Redis persistence, sqlc queries |
+| `api/internal/gateway` | FX, rate limiting and receipt storage |
+| `api/internal/api` | Huma/Chi handlers, the MCP mount and the agent registration routes |
+| `api/internal/mcp` | MCP tools, reference resolution and decimal amount conversion |
+| `api/migrations` | goose migrations; `00001_init.sql` is the schema |
+| `api/openapi` | Generated OpenAPI JSON and YAML used by the web client |
+| `web/app` | React Router routes, features and UI components |
+| `deploy` | Self-hosting Compose project, Caddy and environment templates |
+| `docs` | Product and UX specification |
+
+## Getting started
+
+Prerequisites: Go 1.26, Node 22 with pnpm 10, and Docker with Compose.
+
+1. Install JavaScript dependencies:
+
+   ```bash
+   pnpm install
+   ```
+
+2. Start local PostgreSQL and Redis:
+
+   ```bash
+   (cd api && make up)
+   ```
+
+3. Create environment files if you want to override defaults:
+
+   ```bash
+   cp api/.env.example api/.env
+   cp web/.env.example web/.env
+   ```
+
+   Browser sign-in needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `api/.env`. For local
+   work without Google credentials, use the local auth bypass described below.
+
+4. Run the migrations and seed the demo ledger:
+
+   ```bash
+   (cd api && make migrate-up)
+   (cd api && make seed-reset)
+   ```
+
+5. Run the API and the web app in two terminals:
+
+   ```bash
+   LOCAL_AUTH_BYPASS=true pnpm dev:api
+   LOCAL_AUTH_BYPASS=true pnpm dev:web
+   ```
+
+6. Open <http://localhost:5173>.
+
+`make seed-reset` deletes the local dev user's groups, direct expenses and placeholders, then
+seeds three groups, 52 expenses (including direct splits in USD and JPY), two payments, comments,
+a deleted expense and a monthly rent schedule. `make seed` is the same seed without the reset and
+does nothing once the dev user has groups.
+
+### Local auth bypass
+
+`LOCAL_AUTH_BYPASS=true` skips Google sign-in for local development. The API creates a stand-in
+user (`dev@chipin.local`, "Dev User") and authenticates requests that carry no credential as that
+user; the web app asks the API instead of showing the sign-in page. Credentialed requests are left
+alone. The flag is refused when `APP_ENV=production`.
+
+See [`api/README.md`](api/README.md) for the full API behavior, environment variables, endpoint
+groups, seeding and OpenAPI commands, and [`web/README.md`](web/README.md) for the web routes and
+commands.
+
+## MCP
+
+The API serves MCP at `/mcp` over Streamable HTTP, authenticated with a ChipIn API key created in
+the app or through the auth.md agent registration flow. Register the server with an agent such as
+Claude Code:
+
+```bash
+claude mcp add --transport http chipin https://<host>/mcp --header "Authorization: Bearer cik_…"
+```
+
+Tools: `whoami`, `list_groups`, `get_group`, `create_group`, `add_group_member`,
+`list_friends`, `add_friend`, `get_balances`, `explain_balance`, `get_group_balances`,
+`list_expenses`, `get_expense`, `add_expense`, `update_expense`, `delete_expense`,
+`restore_expense`, `record_payment`, `settle_up_suggestions`, `add_comment`, `list_activity`
+and `list_categories`.
+
+People, groups and categories accept an id, an exact case-insensitive name, an email, or `"me"`.
+Amounts are decimal strings such as `"84.20"`. Write tools record their activity as coming from an
+agent, and `add_expense` / `update_expense` accept `dry_run: true` to preview the computed shares
+without saving. A request without a valid key gets a 401 that points at the auth.md protected
+resource metadata, so an agent can register itself.
 
 ## Self-hosting
 
-Everything runs from one Compose project in `deploy/`:
+The Compose project in [`deploy/`](deploy/README.md) runs Postgres, Redis, the API, the web app and
+Caddy, with an optional Cloudflare Tunnel profile. See [`deploy/README.md`](deploy/README.md) for the
+Google OAuth client, environment files, backups, upgrades and the MCP endpoint.
 
-```sh
-cd deploy
-cp .env.example .env
-cp .env.api.example .env.api
-cp .env.web.example .env.web
-# fill in POSTGRES_PASSWORD, GOOGLE_CLIENT_ID/SECRET, PUBLIC_APP_ORIGIN and SESSION_COOKIE_SECRET
-docker compose up -d --build
-```
+## Documentation
 
-Compose starts Postgres and Redis, runs the goose migration once, then the Go API and the web
-app behind Caddy. Add `--profile public` to attach a Cloudflare Tunnel
-(`CLOUDFLARE_TUNNEL_TOKEN` in `.env`). See [deploy/README.md](deploy/README.md) for the Google
-OAuth client, the environment files, backups, upgrades, and the MCP endpoint.
+- [`CONTEXT.md`](CONTEXT.md) defines the product language: person, placeholder, friend, group,
+  expense, payment, split method, net balance, debt, settle-up suggestion, activity and more.
+- [`docs/SPEC.md`](docs/SPEC.md) is the contract between the API, the web app and the MCP server:
+  access rules, split math, balances, categories, activity payloads, REST and MCP.
+- [`docs/UX.md`](docs/UX.md) describes the screens and interaction model.
+- [`api/README.md`](api/README.md) covers API development; [`web/README.md`](web/README.md) covers
+  the web app.
 
 ## License
 

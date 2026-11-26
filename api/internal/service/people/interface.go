@@ -10,7 +10,6 @@ import (
 	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 )
 
-// PersonRepository is the people persistence this service needs.
 type PersonRepository interface {
 	SearchPeople(ctx context.Context, userID uuid.UUID, query string) ([]domainuser.User, error)
 	ListFriends(ctx context.Context, userID uuid.UUID) ([]domainuser.User, error)
@@ -24,12 +23,10 @@ type PersonRepository interface {
 	UpdatePerson(ctx context.Context, person domainuser.User) (domainuser.User, error)
 }
 
-// GroupRepository is the group read this service needs to validate reminders.
 type GroupRepository interface {
 	GetGroup(ctx context.Context, groupID uuid.UUID) (domaingroup.Group, error)
 }
 
-// ActivityRecorder stores the reminder activity in its own transaction.
 type ActivityRecorder interface {
 	Record(ctx context.Context, input domainactivity.NewActivity) (domainactivity.Activity, error)
 }

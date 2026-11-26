@@ -9,8 +9,6 @@ import (
 	authservice "github.com/pl3lee/chipin/api/internal/service/auth"
 )
 
-// LocalSessionCreator issues authenticated sessions for the local auth bypass
-// user.
 type LocalSessionCreator interface {
 	CreateSession(ctx context.Context) (authservice.LocalBypassSession, error)
 }

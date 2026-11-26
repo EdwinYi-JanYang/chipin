@@ -2,7 +2,6 @@ package splitwisecsv
 
 import "time"
 
-// File is a parsed Splitwise CSV export.
 type File struct {
 	People []string
 	Rows   []Row

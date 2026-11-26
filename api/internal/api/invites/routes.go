@@ -11,7 +11,6 @@ import (
 	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
 )
 
-// Service is the API layer's view of the group service's invite methods.
 type Service interface {
 	PreviewInvite(ctx context.Context, input groupservice.PreviewInviteInput) (groupservice.PreviewInviteOutput, error)
 	AcceptInvite(ctx context.Context, input groupservice.AcceptInviteInput) (groupservice.AcceptInviteOutput, error)
@@ -23,7 +22,6 @@ type Handler struct {
 	publicAppOrigin string
 }
 
-// InviteGroupBody is the short group preview on the join page.
 type InviteGroupBody struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`

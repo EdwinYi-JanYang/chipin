@@ -10,17 +10,14 @@ import (
 	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 )
 
-// GetBalancesResult is the balance dashboard.
 type GetBalancesResult struct {
 	Balances BalancesView `json:"balances"`
 }
 
-// ExplainBalanceResult explains the balance with one friend.
 type ExplainBalanceResult struct {
 	Balance FriendBalanceDetailView `json:"balance"`
 }
 
-// GetGroupBalancesResult is one group's positions and debts.
 type GetGroupBalancesResult struct {
 	Balances GroupBalancesView `json:"balances"`
 }
@@ -87,8 +84,6 @@ func balancesSentence(view BalancesView, c *call) string {
 	return strings.Join(parts, " ")
 }
 
-// describeMoneyList renders signed amounts with a direction, such as
-// "+28.07 USD".
 func describeMoneyList(amounts []MoneyView) string {
 	labels := make([]string, 0, len(amounts))
 	for _, amount := range amounts {

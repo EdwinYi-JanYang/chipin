@@ -13,7 +13,6 @@ import (
 	recurringservice "github.com/pl3lee/chipin/api/internal/service/recurring"
 )
 
-// RecurringService is the API layer's view of the recurring schedule service.
 type RecurringService interface {
 	ListSchedules(ctx context.Context, actorID uuid.UUID) ([]domainexpense.Schedule, error)
 	StopSchedule(ctx context.Context, input recurringservice.StopScheduleInput) (domainexpense.Schedule, error)
@@ -24,7 +23,6 @@ type Handler struct {
 	recurringService RecurringService
 }
 
-// ScheduleBody is one recurring schedule with its template expense.
 type ScheduleBody struct {
 	ID        string                   `json:"id"`
 	Frequency string                   `json:"frequency"`
@@ -32,7 +30,6 @@ type ScheduleBody struct {
 	Template  expensetransport.Expense `json:"template"`
 }
 
-// ListSchedulesResponseBody is every active schedule the actor can see.
 type ListSchedulesResponseBody struct {
 	Schedules []ScheduleBody `json:"schedules"`
 }

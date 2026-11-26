@@ -14,7 +14,6 @@ import (
 	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 )
 
-// PersonView is a person as MCP names them.
 type PersonView struct {
 	ID            string  `json:"id"`
 	Name          string  `json:"name"`
@@ -22,19 +21,16 @@ type PersonView struct {
 	IsPlaceholder bool    `json:"is_placeholder"`
 }
 
-// MoneyView is one signed amount in one currency, as a decimal string.
 type MoneyView struct {
 	Currency string `json:"currency"`
 	Amount   string `json:"amount"`
 }
 
-// GroupMemberView is one current group member and their default split weight.
 type GroupMemberView struct {
 	PersonView
 	DefaultWeight *int32 `json:"default_weight"`
 }
 
-// GroupView is a group with its current members.
 type GroupView struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
@@ -46,26 +42,22 @@ type GroupView struct {
 	Members         []GroupMemberView `json:"members"`
 }
 
-// GroupRefView identifies a group without its members.
 type GroupRefView struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 }
 
-// PayerView is one person who paid part of an expense.
 type PayerView struct {
 	Person PersonView `json:"person"`
 	Amount string     `json:"amount"`
 }
 
-// ShareView is one person's computed part of an expense.
 type ShareView struct {
 	Person PersonView `json:"person"`
 	Owed   string     `json:"owed"`
 	Value  string     `json:"value,omitempty"`
 }
 
-// ItemView is one itemized line and the people it is assigned to.
 type ItemView struct {
 	ID     string       `json:"id,omitempty"`
 	Name   string       `json:"name"`
@@ -73,8 +65,6 @@ type ItemView struct {
 	People []PersonView `json:"people"`
 }
 
-// ExpenseView is an expense or payment as MCP returns it. Amounts are decimal
-// strings in the expense currency.
 type ExpenseView struct {
 	ID           string      `json:"id"`
 	Kind         string      `json:"kind"`
@@ -101,7 +91,6 @@ type ExpenseView struct {
 	DeletedAt    *string     `json:"deleted_at"`
 }
 
-// CommentView is one comment on an expense.
 type CommentView struct {
 	ID        string     `json:"id"`
 	Author    PersonView `json:"author"`
@@ -109,13 +98,11 @@ type CommentView struct {
 	CreatedAt string     `json:"created_at"`
 }
 
-// ExpenseDetailView is one expense with its comment thread.
 type ExpenseDetailView struct {
 	Expense  ExpenseView   `json:"expense"`
 	Comments []CommentView `json:"comments"`
 }
 
-// ActivityView is one activity feed entry.
 type ActivityView struct {
 	ID        string              `json:"id"`
 	Kind      string              `json:"kind"`
@@ -130,7 +117,6 @@ type ActivityView struct {
 	Read      bool                `json:"read"`
 }
 
-// ActivityPayloadView is the typed body of an activity.
 type ActivityPayloadView struct {
 	ExpenseDescription string      `json:"expense_description,omitempty"`
 	Total              string      `json:"total,omitempty"`
@@ -140,7 +126,6 @@ type ActivityPayloadView struct {
 	SubjectPerson      *PersonView `json:"subject_person,omitempty"`
 }
 
-// CategoryView is one entry of the fixed category list.
 type CategoryView struct {
 	ID           string `json:"id"`
 	Label        string `json:"label"`
@@ -149,7 +134,6 @@ type CategoryView struct {
 	Icon         string `json:"icon"`
 }
 
-// CurrencyTotalView is one currency's owed and owing totals.
 type CurrencyTotalView struct {
 	Currency string `json:"currency"`
 	OwedToMe string `json:"owed_to_me"`
@@ -157,7 +141,6 @@ type CurrencyTotalView struct {
 	Net      string `json:"net"`
 }
 
-// ConvertedTotalView is the overall position converted into one currency.
 type ConvertedTotalView struct {
 	Currency  string `json:"currency"`
 	OwedToMe  string `json:"owed_to_me"`
@@ -166,19 +149,16 @@ type ConvertedTotalView struct {
 	RatesDate string `json:"rates_date"`
 }
 
-// FriendBalanceView is one friend's balance with me, per currency.
 type FriendBalanceView struct {
 	Person   PersonView  `json:"person"`
 	Balances []MoneyView `json:"balances"`
 }
 
-// GroupBalanceView is my balance in one group, per currency.
 type GroupBalanceView struct {
 	GroupID  string      `json:"group_id"`
 	Balances []MoneyView `json:"balances"`
 }
 
-// BalancesView is the balance dashboard.
 type BalancesView struct {
 	Totals    []CurrencyTotalView `json:"totals"`
 	Converted *ConvertedTotalView `json:"converted"`
@@ -186,13 +166,11 @@ type BalancesView struct {
 	Groups    []GroupBalanceView  `json:"groups"`
 }
 
-// MemberBalanceView is one group member's net position.
 type MemberBalanceView struct {
 	Person   PersonView  `json:"person"`
 	Balances []MoneyView `json:"balances"`
 }
 
-// DebtView is a directed amount one person owes another.
 type DebtView struct {
 	From     PersonView `json:"from"`
 	To       PersonView `json:"to"`
@@ -200,7 +178,6 @@ type DebtView struct {
 	Amount   string     `json:"amount"`
 }
 
-// GroupBalancesView is one group's member positions and debts.
 type GroupBalancesView struct {
 	GroupID    string              `json:"group_id"`
 	GroupName  string              `json:"group_name"`
@@ -210,14 +187,12 @@ type GroupBalancesView struct {
 	Debts      []DebtView          `json:"debts"`
 }
 
-// GroupBalanceLineView is the part of a friend balance one group produced.
 type GroupBalanceLineView struct {
 	GroupID   string      `json:"group_id"`
 	GroupName string      `json:"group_name"`
 	Balances  []MoneyView `json:"balances"`
 }
 
-// FriendBalanceDetailView explains my balance with one friend.
 type FriendBalanceDetailView struct {
 	Person   PersonView             `json:"person"`
 	Balances []MoneyView            `json:"balances"`
@@ -225,7 +200,6 @@ type FriendBalanceDetailView struct {
 	Direct   []MoneyView            `json:"direct"`
 }
 
-// SuggestionView is one debt I can record a payment for.
 type SuggestionView struct {
 	From     PersonView `json:"from"`
 	To       PersonView `json:"to"`
@@ -234,7 +208,6 @@ type SuggestionView struct {
 	GroupID  *string    `json:"group_id"`
 }
 
-// SettleUpView lists the debts I can settle.
 type SettleUpView struct {
 	Suggestions []SuggestionView `json:"suggestions"`
 }

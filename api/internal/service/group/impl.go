@@ -35,8 +35,6 @@ func NewGroupService(
 	}
 }
 
-// CreateGroup validates the group, resolves new members to placeholders and
-// inserts the group with every pair of members befriended.
 func (s *GroupServiceImpl) CreateGroup(ctx context.Context, input CreateGroupInput) (CreateGroupOutput, error) {
 	name, err := domaingroup.NormalizeName(input.Name)
 	if err != nil {
@@ -122,8 +120,6 @@ func (s *GroupServiceImpl) GetGroup(ctx context.Context, input GetGroupInput) (G
 	return GetGroupOutput{Group: group}, nil
 }
 
-// UpdateGroup patches the group settings and optionally replaces the default
-// split weights.
 func (s *GroupServiceImpl) UpdateGroup(ctx context.Context, input UpdateGroupInput) (UpdateGroupOutput, error) {
 	current, err := s.memberGroup(ctx, input.UserID, input.GroupID)
 	if err != nil {
@@ -191,7 +187,6 @@ func (s *GroupServiceImpl) UpdateGroup(ctx context.Context, input UpdateGroupInp
 	return UpdateGroupOutput{Group: result}, nil
 }
 
-// SetArchived archives or unarchives a group the caller belongs to.
 func (s *GroupServiceImpl) SetArchived(ctx context.Context, input SetArchivedInput) (SetArchivedOutput, error) {
 	current, err := s.memberGroup(ctx, input.UserID, input.GroupID)
 	if err != nil {
@@ -242,8 +237,6 @@ func (s *GroupServiceImpl) DeleteGroup(ctx context.Context, input DeleteGroupInp
 	return nil
 }
 
-// AddMember adds an existing person or creates a placeholder, then returns the
-// new member row.
 func (s *GroupServiceImpl) AddMember(ctx context.Context, input AddMemberInput) (AddMemberOutput, error) {
 	current, err := s.memberGroup(ctx, input.UserID, input.GroupID)
 	if err != nil {
@@ -349,8 +342,6 @@ func (s *GroupServiceImpl) RotateInvite(ctx context.Context, input RotateInviteI
 	return RotateInviteOutput{Group: updated}, nil
 }
 
-// PreviewInvite shows the group behind an invite link and the name-only
-// placeholders that can be claimed.
 func (s *GroupServiceImpl) PreviewInvite(ctx context.Context, input PreviewInviteInput) (PreviewInviteOutput, error) {
 	group, err := s.groupRepository.GetGroupByInviteToken(ctx, input.Token)
 	if err != nil {
@@ -419,8 +410,6 @@ func (s *GroupServiceImpl) memberGroup(ctx context.Context, userID, groupID uuid
 	return group, nil
 }
 
-// resolvePerson turns a member spec into a person: an existing person by id, an
-// existing person found by email, or a new placeholder.
 func (s *GroupServiceImpl) resolvePerson(ctx context.Context, userID uuid.UUID, spec MemberSpec) (domainuser.User, error) {
 	if spec.PersonID != uuid.Nil {
 		person, err := s.personRepository.GetPerson(ctx, spec.PersonID)
@@ -480,6 +469,10 @@ func (s *GroupServiceImpl) resolvePerson(ctx context.Context, userID uuid.UUID, 
 }
 
 func validateWeights(group domaingroup.Group, weights []domaingroup.MemberWeight) ([]domaingroup.MemberWeight, error) {
+	if len(weights) == 0 {
+		return []domaingroup.MemberWeight{}, nil
+	}
+
 	validated := make([]domaingroup.MemberWeight, 0, len(weights))
 	seen := make(map[uuid.UUID]struct{}, len(weights))
 
@@ -495,6 +488,16 @@ func validateWeights(group domaingroup.Group, weights []domaingroup.MemberWeight
 		}
 		seen[weight.PersonID] = struct{}{}
 		validated = append(validated, weight)
+	}
+
+	missing := make([]string, 0, len(group.Members))
+	for _, member := range group.Members {
+		if _, ok := seen[member.User.ID]; !ok {
+			missing = append(missing, member.User.Name)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, &MissingDefaultWeightMembersError{Names: missing}
 	}
 
 	return validated, nil

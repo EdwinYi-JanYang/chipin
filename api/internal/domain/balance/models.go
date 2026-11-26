@@ -27,7 +27,6 @@ type Entry struct {
 	Shares   []split.Share
 }
 
-// IsExpense reports whether the entry is an expense rather than a payment.
 func (e Entry) IsExpense() bool {
 	return e.Kind != domainexpense.KindPayment
 }
@@ -44,7 +43,6 @@ func (e Entry) LedgerEntry() ledger.Entry {
 	}
 }
 
-// GroupKey is the entry's group id as a string, or empty for a direct entry.
 func (e Entry) GroupKey() string {
 	if e.GroupID == uuid.Nil {
 		return ""

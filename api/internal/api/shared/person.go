@@ -4,8 +4,6 @@ import (
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
 )
 
-// PersonBody is the Person shape the REST API returns everywhere a person is
-// named: a member or a placeholder.
 type PersonBody struct {
 	ID            string  `json:"id"`
 	Name          string  `json:"name"`

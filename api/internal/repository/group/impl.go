@@ -95,7 +95,6 @@ func (r *GroupRepositoryImpl) GetGroup(ctx context.Context, groupID uuid.UUID) (
 	return group, nil
 }
 
-// GetGroupByInviteToken resolves the opaque token in an invite link.
 func (r *GroupRepositoryImpl) GetGroupByInviteToken(ctx context.Context, inviteToken string) (domaingroup.Group, error) {
 	row, err := r.queries.GetGroupByInviteToken(ctx, inviteToken)
 	if err != nil {
@@ -199,7 +198,6 @@ func (r *GroupRepositoryImpl) UpdateGroup(ctx context.Context, update domaingrou
 	return updated, nil
 }
 
-// SetArchived archives or unarchives a group and records group_updated.
 func (r *GroupRepositoryImpl) SetArchived(ctx context.Context, update domaingroup.ArchiveUpdate) (domaingroup.Group, error) {
 	var updated domaingroup.Group
 
@@ -249,7 +247,6 @@ func (r *GroupRepositoryImpl) SetArchived(ctx context.Context, update domaingrou
 	return updated, nil
 }
 
-// RotateInvite rotates the group's invite token and records group_updated.
 func (r *GroupRepositoryImpl) RotateInvite(ctx context.Context, update domaingroup.RotateInvite) (domaingroup.Group, error) {
 	var rotated domaingroup.Group
 
@@ -318,10 +315,12 @@ func (r *GroupRepositoryImpl) AddMember(ctx context.Context, input domaingroup.M
 			return domaingroup.ErrAlreadyMember
 		}
 
+		newWeight := smallestDefaultWeight(current.Members)
 		if _, err := queries.AddGroupMember(ctx, sqlc.AddGroupMemberParams{
-			GroupID:  pgtypeUUID(input.GroupID),
-			UserID:   pgtypeUUID(input.Person.ID),
-			JoinedAt: pgtypeTimestamptz(input.JoinedAt),
+			GroupID:       pgtypeUUID(input.GroupID),
+			UserID:        pgtypeUUID(input.Person.ID),
+			DefaultWeight: pgtypeInt4Ptr(newWeight),
+			JoinedAt:      pgtypeTimestamptz(input.JoinedAt),
 		}); err != nil {
 			return err
 		}
@@ -330,12 +329,15 @@ func (r *GroupRepositoryImpl) AddMember(ctx context.Context, input domaingroup.M
 			return err
 		}
 
-		subjectID := input.Person.ID
-		if err := r.record(ctx, queries, current, input.ActorUserID, input.ViaAgent, domainactivity.KindMemberAdded, domainactivity.Payload{
+		payload := domainactivity.Payload{
 			GroupName:         current.Name,
-			SubjectPersonID:   &subjectID,
+			SubjectPersonID:   &input.Person.ID,
 			SubjectPersonName: input.Person.Name,
-		}, input.JoinedAt); err != nil {
+		}
+		if newWeight != nil {
+			payload.ChangedFields = []string{"default_weights"}
+		}
+		if err := r.record(ctx, queries, current, input.ActorUserID, input.ViaAgent, domainactivity.KindMemberAdded, payload, input.JoinedAt); err != nil {
 			return err
 		}
 
@@ -354,7 +356,6 @@ func (r *GroupRepositoryImpl) AddMember(ctx context.Context, input domaingroup.M
 	return updated, nil
 }
 
-// RemoveMember removes one person and records member_removed atomically.
 func (r *GroupRepositoryImpl) RemoveMember(ctx context.Context, input domaingroup.MemberRemove) (domaingroup.Group, error) {
 	var updated domaingroup.Group
 
@@ -614,7 +615,6 @@ func (r *GroupRepositoryImpl) IsMember(ctx context.Context, groupID, userID uuid
 	return member, nil
 }
 
-// ListClaimablePlaceholders lists the name-only placeholders in a group.
 func (r *GroupRepositoryImpl) ListClaimablePlaceholders(ctx context.Context, groupID uuid.UUID) ([]domainuser.User, error) {
 	rows, err := r.queries.ListNameOnlyPlaceholders(ctx, pgtypeUUID(groupID))
 	if err != nil {

@@ -31,7 +31,6 @@ const (
 	maxSlugLength  = 60
 )
 
-// ExchangeServiceImpl exports and imports Splitwise CSV files.
 type ExchangeServiceImpl struct {
 	expenses ExpenseRepository
 	groups   GroupService
@@ -48,26 +47,22 @@ func NewExchangeService(expenses ExpenseRepository, groups GroupService) *Exchan
 	}
 }
 
-// ExportInput asks for the CSV of every entry the actor can see, or of one group.
 type ExportInput struct {
 	Actor   domainuser.User
 	GroupID uuid.UUID
 }
 
-// ExportOutput is a rendered CSV file and the name it downloads as.
 type ExportOutput struct {
 	Filename string
 	Content  []byte
 }
 
-// PreviewImportInput reads a Splitwise CSV against one group without writing.
 type PreviewImportInput struct {
 	Actor   domainuser.User
 	GroupID uuid.UUID
 	File    io.Reader
 }
 
-// ImportPreview describes a file before it is imported.
 type ImportPreview struct {
 	PeopleColumns    []string
 	RowCount         int
@@ -76,8 +71,6 @@ type ImportPreview struct {
 	SuggestedMapping []SuggestedMapping
 }
 
-// SuggestedMapping is one person column and the current member whose name it
-// matches, if any.
 type SuggestedMapping struct {
 	Column   string
 	PersonID uuid.UUID
@@ -102,7 +95,6 @@ type ColumnMapping struct {
 	CreatePlaceholderName string
 }
 
-// ImportOutput reports how many rows were stored.
 type ImportOutput struct {
 	ImportedCount int
 }

@@ -9,8 +9,6 @@ import (
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
 )
 
-// LocalBypassEmail and LocalBypassName describe the stand-in user that local
-// development authenticates as while LOCAL_AUTH_BYPASS is enabled.
 const (
 	LocalBypassEmail = "dev@chipin.local"
 	LocalBypassName  = "Dev User"
@@ -38,8 +36,6 @@ func EnsureLocalBypassUser(ctx context.Context, userRepository LocalBypassUserRe
 	return user, nil
 }
 
-// LocalBypassServiceImpl issues sessions for the stand-in user so local
-// development does not need Google sign-in.
 type LocalBypassServiceImpl struct {
 	userRepository    LocalBypassUserRepository
 	sessionRepository SessionRepository
@@ -60,12 +56,10 @@ func NewLocalBypassService(
 	}
 }
 
-// EnsureUser resolves the stand-in user, creating it on first use.
 func (s *LocalBypassServiceImpl) EnsureUser(ctx context.Context) (domainuser.User, error) {
 	return EnsureLocalBypassUser(ctx, s.userRepository)
 }
 
-// CreateSession returns a fresh authenticated session for the stand-in user.
 func (s *LocalBypassServiceImpl) CreateSession(ctx context.Context) (LocalBypassSession, error) {
 	user, err := s.EnsureUser(ctx)
 	if err != nil {

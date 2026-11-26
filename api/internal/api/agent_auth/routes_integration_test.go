@@ -30,12 +30,9 @@ const (
 	agentOwnerEmail = "agent-owner@example.com"
 	agentOwnerName  = "Agent Owner"
 
-	// claimGrantType is the polling grant the agent uses at the token endpoint.
 	claimGrantType = "urn:workos:agent-auth:grant-type:claim"
 )
 
-// The wire shapes below mirror the JSON the service promises agents; keeping
-// them local to the test means a rename in the API surface fails here loudly.
 type claimBlockBody struct {
 	UserCode        string `json:"user_code"`
 	ExpiresIn       int    `json:"expires_in"`
@@ -104,8 +101,6 @@ type authorizationServerMetadataResponseBody struct {
 	AgentAuth           agentAuthMetadataResponseBody `json:"agent_auth"`
 }
 
-// postAgentForm posts an application/x-www-form-urlencoded body to a raw agent
-// endpoint and decodes the JSON response into out when out is not nil.
 func postAgentForm(t *testing.T, server *apitest.Server, path string, values url.Values, out any) *http.Response {
 	t.Helper()
 
@@ -120,7 +115,6 @@ func postAgentForm(t *testing.T, server *apitest.Server, path string, values url
 	return resp
 }
 
-// wrongUserCode mints a code that is still six digits but never the real one.
 func wrongUserCode(userCode string) string {
 	first := userCode[0]
 	if first == '9' {
@@ -143,7 +137,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 	expectedChallenge := `Bearer resource_metadata="` + origin + "/.well-known/oauth-protected-resource" + `"`
 	require.Equal(t, expectedChallenge, challenge.Header.Get("WWW-Authenticate"))
 
-	// (1) the agent registers a service_auth registration for its user.
 	var registered registrationResponseBody
 	resp := server.RequestJSON(t, nil, http.MethodPost, "/agent/identity", map[string]string{
 		"type":       "service_auth",
@@ -179,10 +172,8 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 	claimAttemptToken := returnToURL.Query().Get("claim_attempt_token")
 	require.True(t, strings.HasPrefix(claimAttemptToken, "cla_"), "claim_attempt_token %q", claimAttemptToken)
 
-	// The signed-in user is the one the agent asked for in login_hint.
 	client := server.NewAuthenticatedClient(t, agentOwnerEmail, agentOwnerName)
 
-	// (2) the signed-in user reviews the pending claim.
 	var claimView claimViewResponseBody
 	resp = client.RequestJSON(t, http.MethodGet, "/v1/agent/claims/"+claimAttemptToken, nil, &claimView)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -195,7 +186,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 	require.WithinDuration(t, registered.ClaimTokenExpires, claimView.ClaimExpiresAt, 5*time.Second)
 	require.WithinDuration(t, time.Now(), claimView.UserCodeExpiresAt, 11*time.Minute)
 
-	// (8) a wrong user_code is rejected and issues no credential.
 	var wrongCodeErr sharedapi.ErrorModel
 	resp = client.RequestJSON(t, http.MethodPost, "/v1/agent/claims/"+claimAttemptToken+"/complete", map[string]string{
 		"user_code": wrongUserCode(registered.Claim.UserCode),
@@ -208,7 +198,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.Empty(t, keysBeforeClaim.APIKeys)
 
-	// The agent polls while the user has not confirmed yet.
 	var pendingPoll agentErrorBody
 	resp = postAgentForm(t, server, "/oauth2/token", url.Values{
 		"grant_type":  {claimGrantType},
@@ -217,7 +206,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	require.Equal(t, "authorization_pending", pendingPoll.Error)
 
-	// (3) the user confirms with the code the agent handed them.
 	var completed completeClaimResponseBody
 	resp = client.RequestJSON(t, http.MethodPost, "/v1/agent/claims/"+claimAttemptToken+"/complete", map[string]string{
 		"user_code": registered.Claim.UserCode,
@@ -226,7 +214,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 	require.Equal(t, registered.RegistrationID, completed.RegistrationID)
 	require.Equal(t, "claimed", completed.Status)
 
-	// (4) the agent picks up the credential.
 	var token tokenResponseBody
 	resp = postAgentForm(t, server, "/oauth2/token", url.Values{
 		"grant_type":  {claimGrantType},
@@ -240,8 +227,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 		Scope:       "api.read api.write",
 	}, token))
 
-	// (9) the credential is issued exactly once: polling again must not mint a
-	// second key for the same registration.
 	var secondPoll agentErrorBody
 	resp = postAgentForm(t, server, "/oauth2/token", url.Values{
 		"grant_type":  {claimGrantType},
@@ -250,7 +235,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
 	require.Equal(t, "invalid_grant", secondPoll.Error)
 
-	// (6) the credential is a regular API key of the claiming user.
 	var listed apikeyapi.ListAPIKeysResponseBody
 	resp = client.RequestJSON(t, http.MethodGet, "/v1/auth/api-keys", nil, &listed)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -259,7 +243,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 	require.Equal(t, "Agent registration "+registrationUUID[:8], listedKey.Name)
 	require.Equal(t, token.AccessToken[:12], listedKey.Prefix)
 
-	// (5) the credential authenticates the API under X-API-Key.
 	ownerEmail := agentOwnerEmail
 
 	var meByKey meapi.MeResponseBody
@@ -289,7 +272,6 @@ func TestAgentAuthRoutes_Integration_ServiceAuthClaimFlow(t *testing.T) {
 		DefaultCurrency: "USD",
 	}, meByBearer))
 
-	// (7) revoking the credential closes the door, idempotently.
 	resp = postAgentForm(t, server, "/oauth2/revoke", url.Values{"token": {token.AccessToken}}, nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	resp = postAgentForm(t, server, "/oauth2/revoke", url.Values{"token": {token.AccessToken}}, nil)

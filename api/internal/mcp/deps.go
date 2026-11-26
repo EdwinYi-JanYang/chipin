@@ -14,13 +14,11 @@ import (
 	peopleservice "github.com/pl3lee/chipin/api/internal/service/people"
 )
 
-// PeopleService is the people and friends read and write the tools need.
 type PeopleService interface {
 	ListFriends(ctx context.Context, input peopleservice.ListFriendsInput) (peopleservice.ListFriendsOutput, error)
 	AddFriend(ctx context.Context, input peopleservice.AddFriendInput) (peopleservice.AddFriendOutput, error)
 }
 
-// GroupService is the group read and write the tools need.
 type GroupService interface {
 	ListGroups(ctx context.Context, input groupservice.ListGroupsInput) (groupservice.ListGroupsOutput, error)
 	GetGroup(ctx context.Context, input groupservice.GetGroupInput) (groupservice.GetGroupOutput, error)
@@ -28,7 +26,6 @@ type GroupService interface {
 	AddMember(ctx context.Context, input groupservice.AddMemberInput) (groupservice.AddMemberOutput, error)
 }
 
-// BalanceService answers who owes whom.
 type BalanceService interface {
 	GetBalances(ctx context.Context, input balanceservice.BalancesInput) (balanceservice.BalancesOutput, error)
 	GetGroupBalances(ctx context.Context, input balanceservice.GroupBalancesInput) (balanceservice.GroupBalancesOutput, error)
@@ -36,7 +33,6 @@ type BalanceService interface {
 	GetSettleUp(ctx context.Context, input balanceservice.SettleUpInput) (balanceservice.SettleUpOutput, error)
 }
 
-// ExpenseService is the expense read and write the tools need.
 type ExpenseService interface {
 	CreateExpense(ctx context.Context, input expenseservice.CreateExpenseInput) (domainexpense.Expense, error)
 	UpdateExpense(ctx context.Context, input expenseservice.UpdateExpenseInput) (domainexpense.Expense, error)
@@ -49,12 +45,10 @@ type ExpenseService interface {
 	AddComment(ctx context.Context, input expenseservice.AddCommentInput) (domainexpense.Comment, error)
 }
 
-// PaymentService records money one person sent another.
 type PaymentService interface {
 	CreatePayment(ctx context.Context, input expenseservice.CreatePaymentInput) (domainexpense.Expense, error)
 }
 
-// ActivityService is the activity feed the tools read.
 type ActivityService interface {
 	List(ctx context.Context, input activityservice.ListInput) (activityservice.ListOutput, error)
 }

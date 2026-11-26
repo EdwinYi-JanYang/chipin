@@ -17,8 +17,6 @@ import (
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
 )
 
-// BalanceServiceImpl turns ledger entries into net balances, debts and settle
-// up suggestions.
 type BalanceServiceImpl struct {
 	entryRepository LedgerEntryRepository
 	fxGateway       FXGateway

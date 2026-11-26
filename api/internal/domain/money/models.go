@@ -8,11 +8,8 @@ import (
 	"strings"
 )
 
-// Currency is a validated ISO 4217 three-letter code such as "USD".
 type Currency string
 
-// ParseCurrency validates an ISO 4217 code, ignoring surrounding whitespace and
-// letter case.
 func ParseCurrency(raw string) (Currency, error) {
 	code := Currency(strings.ToUpper(strings.TrimSpace(raw)))
 	if !code.Valid() {
@@ -35,7 +32,6 @@ func (c Currency) Valid() bool {
 	return true
 }
 
-// String returns the currency code.
 func (c Currency) String() string {
 	return string(c)
 }
@@ -125,7 +121,6 @@ func FormatDecimal(minor int64, currency Currency) string {
 	return formatted
 }
 
-// Money is an amount held in the minor units of one currency.
 type Money struct {
 	Currency    Currency
 	AmountMinor int64

@@ -10,7 +10,6 @@ import (
 	activityservice "github.com/pl3lee/chipin/api/internal/service/activity"
 )
 
-// ListActivityResult is one page of the activity feed.
 type ListActivityResult struct {
 	Activities []ActivityView `json:"activities"`
 	NextCursor *string        `json:"next_cursor"`
@@ -72,7 +71,6 @@ func (t *toolset) listActivity(ctx context.Context, c *call, in listActivityArgs
 	return sentence(fmt.Sprintf("%s %s: %s.", total, plural(len(result.Activities), "activity", "activities"), strings.Join(phrases, "; "))), result, nil
 }
 
-// activityPhrase describes one activity in a sentence.
 func activityPhrase(item ActivityView) string {
 	actor := "someone"
 	if item.Actor != nil {

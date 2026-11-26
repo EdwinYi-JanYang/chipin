@@ -11,7 +11,6 @@ import (
 	expenseservice "github.com/pl3lee/chipin/api/internal/service/expense"
 )
 
-// PaymentResult is the recorded payment.
 type PaymentResult struct {
 	Expense ExpenseView `json:"expense"`
 }

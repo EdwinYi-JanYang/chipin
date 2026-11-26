@@ -11,10 +11,8 @@ import (
 	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
 )
 
-// DefaultListLimit is how many rows a list tool returns when limit is omitted.
 const DefaultListLimit = 25
 
-// MaxListLimit is the largest page a list tool returns.
 const MaxListLimit = 100
 
 type expenseCursorBody struct {
@@ -99,7 +97,6 @@ func decodeActivityCursor(raw string) (*domainactivity.Cursor, error) {
 	return &domainactivity.Cursor{CreatedAt: createdAt, ID: id}, nil
 }
 
-// listLimit normalizes a requested page size.
 func listLimit(requested int) (int, error) {
 	switch {
 	case requested == 0:

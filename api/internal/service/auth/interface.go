@@ -30,13 +30,10 @@ type SessionRepository interface {
 	RevokeSession(ctx context.Context, input domainsession.Session) (domainsession.Session, error)
 }
 
-// LocalBypassUserRepository is the user persistence the local development
-// bypass needs to resolve its stand-in user.
 type LocalBypassUserRepository interface {
 	ResolveGoogleAccount(ctx context.Context, input domainuser.User) (domainuser.User, error)
 }
 
-// LocalBypassSession is an authenticated local development session.
 type LocalBypassSession struct {
 	User    domainuser.User
 	Session domainsession.Session

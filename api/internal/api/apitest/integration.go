@@ -41,8 +41,6 @@ type ServerOptions struct {
 
 type ServerOption func(*ServerOptions)
 
-// WithLocalAuthBypass enables the LOCAL_AUTH_BYPASS behavior for the test
-// server so requests without credentials act as the local bypass user.
 func WithLocalAuthBypass() ServerOption {
 	return func(options *ServerOptions) {
 		options.LocalAuthBypass = true

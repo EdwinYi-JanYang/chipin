@@ -6,14 +6,9 @@ import (
 )
 
 var (
-	// ErrInvalidRow reports a file row that cannot be reconstructed as an expense.
-	ErrInvalidRow = errors.New("invalid row")
-	// ErrInvalidMapping reports a mapping that does not fit the file's person
-	// columns, or one that names a person outside the group.
-	ErrInvalidMapping = errors.New("invalid mapping")
-	// ErrPersonNotMember reports a mapped person who is not a current member.
+	ErrInvalidRow      = errors.New("invalid row")
+	ErrInvalidMapping  = errors.New("invalid mapping")
 	ErrPersonNotMember = errors.New("person is not a current group member")
-	// ErrNothingToExport reports an export with no expense and no person column.
 	ErrNothingToExport = errors.New("there are no expenses to export")
 )
 

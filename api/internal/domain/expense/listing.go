@@ -31,14 +31,11 @@ type ListQuery struct {
 	Cursor         *Cursor
 }
 
-// Page is one page of expenses plus the cursor of the next page when more rows
-// exist.
 type Page struct {
 	Expenses   []Expense
 	NextCursor *Cursor
 }
 
-// GetInput identifies one expense the actor wants to read.
 type GetInput struct {
 	ActorUserID    uuid.UUID
 	ExpenseID      uuid.UUID

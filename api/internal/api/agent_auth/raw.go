@@ -23,9 +23,6 @@ const (
 	maxAgentRequestBodyBytes = 16 << 10
 )
 
-// AgentHandler serves the agent-facing surface: register, re-mint a code, poll
-// for the credential and revoke it, plus the discovery documents an agent reads
-// before it can do any of that.
 type AgentHandler struct {
 	agentAuthService sharedapi.AgentAuthService
 	baseURL          string
@@ -245,7 +242,6 @@ func (h AgentHandler) skill(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// claimBlockFor is the RFC 8628-shaped block the agent hands to its user.
 func claimBlockFor(origin string, attempt domainagentauth.ClaimAttempt, claimAttemptToken string, userCode string) claimBlock {
 	return claimBlock{
 		UserCode:        userCode,

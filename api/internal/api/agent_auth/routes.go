@@ -11,8 +11,6 @@ import (
 	agentauthservice "github.com/pl3lee/chipin/api/internal/service/agent_auth"
 )
 
-// Handler backs the claim page: the signed-in user reviews an agent's request
-// and confirms it with the code the agent handed them.
 type Handler struct {
 	authService      sharedapi.AuthService
 	agentAuthService sharedapi.AgentAuthService

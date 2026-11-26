@@ -26,7 +26,6 @@ func NewActivityService(activityRepository ActivityRepository) *ActivityServiceI
 	}
 }
 
-// List returns the caller's activity feed, newest first.
 func (s *ActivityServiceImpl) List(ctx context.Context, input ListInput) (ListOutput, error) {
 	limit := input.Limit
 	if limit <= 0 {

@@ -81,8 +81,6 @@ func (r *RecurringRepositoryImpl) StopSchedule(ctx context.Context, input domain
 	return scheduleFromRow(row), nil
 }
 
-// ListSchedules lists the active schedules whose templates the actor can see,
-// with the template expense attached.
 func (r *RecurringRepositoryImpl) ListSchedules(ctx context.Context, actorID uuid.UUID) ([]domainexpense.Schedule, error) {
 	rows, err := r.queries.ListRecurringSchedulesForActor(ctx, pgtypeUUID(actorID))
 	if err != nil {
@@ -115,7 +113,6 @@ func (r *RecurringRepositoryImpl) ListSchedules(ctx context.Context, actorID uui
 	return visible, nil
 }
 
-// GetScheduleForActor reads one active schedule whose template the actor can see.
 func (r *RecurringRepositoryImpl) GetScheduleForActor(ctx context.Context, actorID uuid.UUID, scheduleID uuid.UUID) (domainexpense.Schedule, error) {
 	row, err := r.queries.GetRecurringScheduleForActor(ctx, sqlc.GetRecurringScheduleForActorParams{
 		ID:          pgtypeUUID(scheduleID),

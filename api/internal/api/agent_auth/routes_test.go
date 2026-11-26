@@ -27,8 +27,6 @@ var (
 	testUserID   = uuid.MustParse("0195df03-b401-7000-8000-000000009003")
 	testViewUser = domainuser.User{ID: testUserID, Email: "billy@example.com"}
 
-	// Claim page fixtures. They mirror the raw handler fixtures because this
-	// file is an external test package and cannot share them.
 	claimPageNow          = time.Date(2026, 9, 26, 16, 0, 0, 0, time.UTC)
 	claimPageRegistration = domainagentauth.Registration{
 		ID:                  uuid.MustParse("0195df03-b401-7000-8000-000000009001"),
@@ -229,7 +227,6 @@ func TestClaimPageComplete(t *testing.T) {
 			},
 		},
 		{
-			// Huma rejects the missing body field before the handler runs.
 			name:        "requires a user code",
 			withSession: false,
 			body:        map[string]any{},

@@ -29,16 +29,54 @@ and the OpenAPI document to `API_ORIGIN` (default `http://localhost:8080`).
 Set `LOCAL_AUTH_BYPASS=true` in both `api/.env` and `web/.env` to sign in as
 the local development person without Google credentials.
 
+## Routes
+
+`app/routes.ts` defines these routes:
+
+| Route | Screen or proxy |
+| --- | --- |
+| `/` | `routes/home.tsx` — landing page |
+| `/app` | `routes/app-layout.tsx` — signed-in shell |
+| `/app` (index) | `routes/app.index.tsx` — dashboard |
+| `/app/activity` | `routes/app.activity.tsx` — activity feed |
+| `/app/expenses` | `routes/app.expenses.tsx` — expenses with filters |
+| `/app/friends` | `routes/app.friends.tsx` — friends and balances |
+| `/app/friends/:personId` | `routes/app.friend.tsx` — balance explanation and settle up |
+| `/app/groups` | `routes/app.groups.tsx` — groups |
+| `/app/groups/new` | `routes/app.groups.new.tsx` — create a group |
+| `/app/groups/:groupId` | `routes/app.group.tsx` — one group, expenses and balances |
+| `/app/settings` | `routes/app.settings.tsx` — profile, currency, API keys and agent connections |
+| `/join/:token` | `routes/join.$token.tsx` — invite preview, join or claim a placeholder |
+| `/auth/google/start` | `routes/auth.google.start.ts` — starts Google sign-in |
+| `/auth/callback` | `routes/auth.callback.ts` — stores the session |
+| `/auth/logout` | `routes/auth.logout.ts` — clears the session |
+| `/claim` | `routes/claim.tsx` — agent registration claim page |
+| `/auth.md` | `routes/auth-md.proxy.ts` — proxies the API's agent skill document |
+| `/.well-known/*` | `routes/well-known.proxy.ts` — proxies OAuth discovery |
+| `/agent/*` | `routes/agent.proxy.ts` — proxies `/agent/identity*` |
+| `/oauth2/*` | `routes/oauth2.proxy.ts` — proxies `/oauth2/token` and `/oauth2/revoke` |
+| `/v1/*` | `routes/api.proxy.ts` — proxies the REST API |
+| `/docs` | `routes/docs.proxy.ts` — proxies the API docs page |
+| `/openapi` | `routes/openapi.proxy.ts` — proxies the OpenAPI viewer |
+| `/openapi.json` | `routes/openapi-json.proxy.ts` — proxies the OpenAPI JSON |
+| `/openapi.yaml` | `routes/openapi-yaml.proxy.ts` — proxies the OpenAPI YAML |
+| `/schemas/*` | `routes/schemas.proxy.ts` — proxies the JSON schemas |
+| `/mcp`, `/mcp/*` | `routes/mcp.proxy.ts` / `mcp-splat.proxy.ts` — proxies the MCP endpoint |
+
 ## Commands
 
 ```bash
-pnpm --filter web dev        # dev server
-pnpm --filter web lint       # typecheck plus Biome
-pnpm --filter web test       # Vitest
-pnpm --filter web build      # production build
-pnpm --filter web api:generate
+pnpm --filter web dev          # dev server
+pnpm --filter web start        # serve the production build
+pnpm --filter web typecheck    # route typegen plus tsc
+pnpm --filter web lint         # typecheck plus Biome
+pnpm --filter web format       # Biome check with fixes
+pnpm --filter web test         # Vitest
+pnpm --filter web build        # production build
+pnpm --filter web api:generate # regenerate the OpenAPI client
 ```
 
+From the repository root, `pnpm dev:web` runs the dev server and `pnpm build:web` builds it.
 `api:generate` reads `../api/openapi/openapi.json` and writes `app/generated/api`.
 The settings screens currently use hand-written fetch functions in
 `app/features/settings/api.ts` until the generated client replaces them.

@@ -206,6 +206,47 @@ func TestGroupServiceUpdateGroupRejectsUnknownWeightMember(t *testing.T) {
 	require.ErrorIs(t, err, domaingroup.ErrInvalidMember)
 }
 
+func TestGroupServiceUpdateGroupRejectsIncompleteDefaultWeights(t *testing.T) {
+	t.Parallel()
+
+	service, groupRepo, _, _ := newTestService(t)
+	groupRepo.EXPECT().GetGroup(mock.Anything, groupID).Return(groupWithMembers(me(), friend()), nil)
+
+	_, err := service.UpdateGroup(ctx, UpdateGroupInput{
+		UserID:  meID,
+		GroupID: groupID,
+		DefaultWeights: &[]domaingroup.MemberWeight{
+			{PersonID: meID, Weight: 2},
+		},
+	})
+	require.ErrorIs(t, err, domaingroup.ErrInvalidMember)
+	var missingErr *MissingDefaultWeightMembersError
+	require.ErrorAs(t, err, &missingErr)
+	require.Equal(t, []string{"Sam Chen"}, missingErr.Names)
+	require.Equal(t, "default_weights must include every current member: missing Sam Chen", missingErr.Error())
+}
+
+func TestGroupServiceUpdateGroupClearsDefaultWeights(t *testing.T) {
+	t.Parallel()
+
+	service, groupRepo, _, _ := newTestService(t)
+	groupRepo.EXPECT().GetGroup(mock.Anything, groupID).Return(groupWithMembers(me(), friend()), nil)
+	groupRepo.EXPECT().UpdateGroup(mock.Anything, mock.MatchedBy(func(update domaingroup.Update) bool {
+		return update.DefaultWeights != nil &&
+			len(*update.DefaultWeights) == 0 &&
+			cmp.Equal([]string{"default_weights"}, update.ChangedFields)
+	})).RunAndReturn(func(_ context.Context, update domaingroup.Update) (domaingroup.Group, error) {
+		return groupWithMembers(me(), friend()), nil
+	})
+
+	_, err := service.UpdateGroup(ctx, UpdateGroupInput{
+		UserID:         meID,
+		GroupID:        groupID,
+		DefaultWeights: &[]domaingroup.MemberWeight{},
+	})
+	require.NoError(t, err)
+}
+
 func TestGroupServiceDeleteGroup(t *testing.T) {
 	t.Parallel()
 

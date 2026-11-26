@@ -65,14 +65,12 @@ func TestAPIKeyRepositoryLifecycle(t *testing.T) {
 	require.NotNil(t, touched.LastUsedAt)
 	require.True(t, touched.LastUsedAt.Equal(usedAt))
 
-	// A second use inside the same minute must not write again.
 	insideMinute := usedAt.Add(30 * time.Second)
 	require.NoError(t, repository.TouchAPIKeyLastUsed(ctx, domainapikey.APIKey{ID: apiKeyID, LastUsedAt: &insideMinute}))
 	touchedAgain, err := repository.GetAPIKeyByTokenHash(ctx, domainapikey.APIKey{TokenHash: "token-hash"})
 	require.NoError(t, err)
 	require.True(t, touchedAgain.LastUsedAt.Equal(usedAt))
 
-	// Past the minute the write lands.
 	nextMinute := usedAt.Add(61 * time.Second)
 	require.NoError(t, repository.TouchAPIKeyLastUsed(ctx, domainapikey.APIKey{ID: apiKeyID, LastUsedAt: &nextMinute}))
 	touchedLater, err := repository.GetAPIKeyByTokenHash(ctx, domainapikey.APIKey{TokenHash: "token-hash"})

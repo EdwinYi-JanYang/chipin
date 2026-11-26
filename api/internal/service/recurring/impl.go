@@ -70,7 +70,6 @@ func (s *RecurringServiceImpl) process(ctx context.Context) {
 	}
 }
 
-// ListSchedules lists the active schedules whose templates the actor can see.
 func (s *RecurringServiceImpl) ListSchedules(ctx context.Context, actorID uuid.UUID) ([]domainexpense.Schedule, error) {
 	schedules, err := s.schedules.ListSchedules(ctx, actorID)
 	if err != nil {
@@ -80,13 +79,11 @@ func (s *RecurringServiceImpl) ListSchedules(ctx context.Context, actorID uuid.U
 	return schedules, nil
 }
 
-// StopScheduleInput stops one schedule the actor can see.
 type StopScheduleInput struct {
 	ActorID    uuid.UUID
 	ScheduleID uuid.UUID
 }
 
-// StopSchedule stops a schedule so it creates no further instances.
 func (s *RecurringServiceImpl) StopSchedule(ctx context.Context, input StopScheduleInput) (domainexpense.Schedule, error) {
 	if _, err := s.schedules.GetScheduleForActor(ctx, input.ActorID, input.ScheduleID); err != nil {
 		return domainexpense.Schedule{}, err

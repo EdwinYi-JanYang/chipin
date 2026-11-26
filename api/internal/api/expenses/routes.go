@@ -20,24 +20,20 @@ type Handler struct {
 	expenseService ExpenseService
 }
 
-// ListExpensesResponseBody is one page of expenses.
 type ListExpensesResponseBody struct {
 	Expenses   []expensetransport.Expense `json:"expenses"`
 	NextCursor *string                    `json:"next_cursor"`
 }
 
-// PreviewExpenseResponseBody is the computed share of every participant.
 type PreviewExpenseResponseBody struct {
 	Shares []PreviewShareBody `json:"shares"`
 }
 
-// PreviewShareBody is one participant's computed share.
 type PreviewShareBody struct {
 	PersonID  string `json:"person_id"`
 	OwedMinor int64  `json:"owed_minor"`
 }
 
-// CommentBody is one comment on an expense.
 type CommentBody struct {
 	ID        string                 `json:"id"`
 	Author    persontransport.Person `json:"author"`
@@ -45,12 +41,10 @@ type CommentBody struct {
 	CreatedAt string                 `json:"created_at"`
 }
 
-// ListCommentsResponseBody is the comment thread of one expense.
 type ListCommentsResponseBody struct {
 	Comments []CommentBody `json:"comments"`
 }
 
-// CommentRequestBody posts one comment.
 type CommentRequestBody struct {
 	Body string `json:"body"`
 }
@@ -163,7 +157,6 @@ type DeleteCommentInput struct {
 
 type DeleteCommentOutput struct{}
 
-// ReceiptForm is the multipart body of a receipt upload.
 type ReceiptForm struct {
 	File huma.FormFile `form:"file"`
 }

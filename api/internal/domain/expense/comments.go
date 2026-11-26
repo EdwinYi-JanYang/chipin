@@ -9,7 +9,6 @@ import (
 
 const MaxCommentLength = 2000
 
-// Comment is one message on an expense thread with its author resolved.
 type Comment struct {
 	ID        uuid.UUID
 	ExpenseID uuid.UUID
@@ -19,7 +18,6 @@ type Comment struct {
 	DeletedAt time.Time
 }
 
-// NewComment is a comment to store. The author's person is resolved on read.
 type NewComment struct {
 	ID        uuid.UUID
 	ExpenseID uuid.UUID
@@ -28,7 +26,6 @@ type NewComment struct {
 	CreatedAt time.Time
 }
 
-// CommentDeletion identifies a comment the actor wants to remove.
 type CommentDeletion struct {
 	ActorUserID uuid.UUID
 	ExpenseID   uuid.UUID
