@@ -1,0 +1,219 @@
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const API_ORIGIN = "http://localhost:8080"
+
+const ME_BODY = JSON.stringify({
+  avatar_url: "",
+  default_currency: "USD",
+  email: "dev@chipin.local",
+  id: "11111111-1111-1111-1111-111111111111",
+  is_placeholder: false,
+  name: "Dev Person",
+})
+
+type ApiModule = typeof import("~/lib/api.server")
+type SessionModule = typeof import("~/lib/session.server")
+
+// env.server reads process.env when it is imported, so the flag has to be set
+// before the modules under test load.
+const loadApi = async (localAuthBypass: boolean) => {
+  vi.stubEnv("LOCAL_AUTH_BYPASS", localAuthBypass ? "true" : "false")
+  vi.resetModules()
+
+  const session = (await import("~/lib/session.server")) as SessionModule
+  const api = (await import("~/lib/api.server")) as ApiModule
+
+  return { api, session }
+}
+
+const staleSessionCookie = async (session: SessionModule) => {
+  const cookie = await session.setSessionToken("stale-session-token")
+  return cookie.split(";")[0] ?? ""
+}
+
+const apiRequest = (cookie?: string, init: RequestInit = {}, path = "/v1/me") =>
+  new Request(`${API_ORIGIN}${path}`, {
+    ...init,
+    headers: cookie ? { Cookie: cookie } : {},
+  })
+
+const headerOf = (call: [RequestInfo | URL, RequestInit?]) =>
+  new Headers(call[1]?.headers ?? {})
+
+const unauthorized = () => new Response(null, { status: 401 })
+
+const authenticated = () =>
+  new Response(ME_BODY, {
+    headers: {
+      Authorization: "Bearer fresh-session-token",
+      "Content-Type": "application/json",
+    },
+    status: 200,
+  })
+
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.resetModules()
+})
+
+describe("fetchApi with LOCAL_AUTH_BYPASS", () => {
+  it("retries without credentials when a stale session cookie is rejected", async () => {
+    const { api, session } = await loadApi(true)
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(authenticated())
+    vi.stubGlobal("fetch", fetchMock)
+
+    const result = await api.fetchApi(
+      apiRequest(await staleSessionCookie(session))
+    )
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(headerOf(fetchMock.mock.calls[0]).get("Authorization")).toBe(
+      "Bearer stale-session-token"
+    )
+    expect(headerOf(fetchMock.mock.calls[1]).has("Authorization")).toBe(false)
+    expect(result.response.status).toBe(200)
+    expect(result.sessionCookie).toContain("chipin_session=")
+  })
+
+  it("keeps the request body when it retries", async () => {
+    const { api, session } = await loadApi(true)
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(authenticated())
+    vi.stubGlobal("fetch", fetchMock)
+
+    const body = JSON.stringify({ name: "Groceries", total_minor: 1234 })
+    await api.fetchApi(
+      apiRequest(await staleSessionCookie(session), { body, method: "POST" })
+    )
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    const firstBody = fetchMock.mock.calls[0]?.[1]?.body
+    const retryBody = fetchMock.mock.calls[1]?.[1]?.body
+    expect(firstBody).toBeInstanceOf(ArrayBuffer)
+    expect(retryBody).toBe(firstBody)
+    expect(new TextDecoder().decode(retryBody as ArrayBuffer)).toBe(body)
+  })
+
+  it("does not retry a credential-less request", async () => {
+    const { api } = await loadApi(true)
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(unauthorized())
+    vi.stubGlobal("fetch", fetchMock)
+
+    const result = await api.fetchApi(apiRequest())
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.response.status).toBe(401)
+    expect(result.sessionCookie).toBeUndefined()
+  })
+
+  it("does not retry when the bypass is off", async () => {
+    const { api, session } = await loadApi(false)
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(unauthorized())
+    vi.stubGlobal("fetch", fetchMock)
+
+    const result = await api.fetchApi(
+      apiRequest(await staleSessionCookie(session))
+    )
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.response.status).toBe(401)
+    expect(result.sessionCookie).toBeUndefined()
+  })
+})
+
+describe("getOptionalUser with LOCAL_AUTH_BYPASS", () => {
+  it("signs the stale cookie holder in as the local dev person", async () => {
+    const { session } = await loadApi(true)
+    const auth = await import("~/lib/auth.server")
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(unauthorized())
+      .mockResolvedValueOnce(authenticated())
+    vi.stubGlobal("fetch", fetchMock)
+
+    const result = await auth.getOptionalUser(
+      apiRequest(await staleSessionCookie(session))
+    )
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(result.user?.email).toBe("dev@chipin.local")
+    expect(result.headers.get("Set-Cookie")).toContain("chipin_session=")
+  })
+
+  it("still signs out a stale cookie holder when the bypass is off", async () => {
+    const { session } = await loadApi(false)
+    const auth = await import("~/lib/auth.server")
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(unauthorized())
+    vi.stubGlobal("fetch", fetchMock)
+
+    const result = await auth.getOptionalUser(
+      apiRequest(await staleSessionCookie(session))
+    )
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(result.user).toBeNull()
+    expect(result.headers.get("Set-Cookie")).toContain("chipin_session=")
+  })
+})
+
+describe("proxyStreamingApiRequest", () => {
+  it("streams the body and forwards Authorization unchanged", async () => {
+    const { api } = await loadApi(false)
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response("event: message\ndata: {}\n\n", {
+        headers: {
+          "Content-Type": "text/event-stream",
+          "Set-Cookie": "upstream=1",
+        },
+        status: 200,
+      })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    const response = await api.proxyStreamingApiRequest(
+      new Request("http://localhost:5179/mcp", {
+        body: JSON.stringify({ jsonrpc: "2.0" }),
+        headers: {
+          Authorization: "Bearer cik_live_key",
+          Cookie: "chipin_session=web-session",
+          "Content-Type": "application/json",
+        },
+        method: "POST",
+      })
+    )
+
+    const init = fetchMock.mock.calls[0]?.[1]
+    const sentHeaders = new Headers(init?.headers)
+    expect(sentHeaders.get("Authorization")).toBe("Bearer cik_live_key")
+    expect(sentHeaders.has("Cookie")).toBe(false)
+    expect(init?.body).toBeInstanceOf(ReadableStream)
+    expect(init).toMatchObject({ duplex: "half", method: "POST" })
+    expect(response.headers.get("content-type")).toBe("text/event-stream")
+    expect(response.headers.get("set-cookie")).toBeNull()
+    expect(await response.text()).toContain("event: message")
+  })
+
+  it("does not attach a body to a GET", async () => {
+    const { api } = await loadApi(false)
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(new Response(null, { status: 202 }))
+    vi.stubGlobal("fetch", fetchMock)
+
+    await api.proxyStreamingApiRequest(
+      new Request("http://localhost:5179/mcp", {
+        headers: { Authorization: "Bearer cik_live_key" },
+      })
+    )
+
+    const init = fetchMock.mock.calls[0]?.[1]
+    expect(init?.body).toBeUndefined()
+    expect(init).toMatchObject({ duplex: "half", method: "GET" })
+  })
+})

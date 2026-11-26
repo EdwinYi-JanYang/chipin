@@ -9,6 +9,7 @@ dist/
 build/
 out/
 .next/
+.react-router/
 *.tsbuildinfo
 
 # Environment
