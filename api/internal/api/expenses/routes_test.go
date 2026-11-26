@@ -1,0 +1,587 @@
+package expenses_test
+
+import (
+	"bytes"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/uuid"
+	"github.com/pl3lee/chipin/api/internal/api/apitest"
+	expensesapi "github.com/pl3lee/chipin/api/internal/api/expenses"
+	expensetransport "github.com/pl3lee/chipin/api/internal/api/expensetransport"
+	persontransport "github.com/pl3lee/chipin/api/internal/api/persontransport"
+	sharedapi "github.com/pl3lee/chipin/api/internal/api/shared"
+	domaincategory "github.com/pl3lee/chipin/api/internal/domain/category"
+	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
+	domainmoney "github.com/pl3lee/chipin/api/internal/domain/money"
+	domainsplit "github.com/pl3lee/chipin/api/internal/domain/split"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	authservice "github.com/pl3lee/chipin/api/internal/service/auth"
+	expenseservice "github.com/pl3lee/chipin/api/internal/service/expense"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+var (
+	alex = domainuser.User{ID: uuid.MustParse("0195df03-b401-7000-8000-00000000a001"), Name: "Alex Rivera", Email: "alex@example.com", GoogleSubject: "google-alex"}
+	sam  = domainuser.User{ID: uuid.MustParse("0195df03-b401-7000-8000-00000000a002"), Name: "Sam Chen", Email: "sam@example.com", GoogleSubject: "google-sam"}
+)
+
+func uid(value byte) uuid.UUID {
+	var id uuid.UUID
+	id[0] = 0x01
+	id[6] = 0x70
+	id[15] = value
+
+	return id
+}
+
+func sampleExpense() domainexpense.Expense {
+	created := time.Date(2026, time.November, 20, 10, 0, 0, 0, time.UTC)
+
+	return domainexpense.Expense{
+		ID:                  uid(1),
+		Kind:                domainexpense.KindExpense,
+		GroupID:             uid(2),
+		GroupName:           "Home",
+		Description:         "Dinner at Lupa",
+		Category:            domaincategory.Dining,
+		Currency:            domainmoney.Currency("USD"),
+		TotalMinor:          8420,
+		SplitMethod:         domainsplit.MethodEqual,
+		Date:                time.Date(2026, time.November, 20, 0, 0, 0, 0, time.UTC),
+		Notes:               "yum",
+		Payers:              []domainexpense.Payer{{Person: alex, PaidMinor: 8420}},
+		Shares:              []domainexpense.Share{{Person: alex, OwedMinor: 4210}, {Person: sam, OwedMinor: 4210}},
+		Items:               []domainexpense.Item{{ID: uid(3), Name: "Pasta", AmountMinor: 2400, People: []domainuser.User{alex}}},
+		Repeat:              domainexpense.RepeatMonthly,
+		RecurringScheduleID: uid(4),
+		ReceiptPath:         "receipt.png",
+		ReceiptContentType:  "image/png",
+		CommentCount:        2,
+		MyEffectMinor:       4210,
+		CreatedBy:           alex,
+		UpdatedBy:           sam,
+		CreatedAt:           created,
+		UpdatedAt:           created,
+	}
+}
+
+func expectedExpenseBody() expensetransport.Expense {
+	groupID := uid(2).String()
+	scheduleID := uid(4).String()
+	receiptURL := "/v1/expenses/" + uid(1).String() + "/receipt"
+
+	return expensetransport.Expense{
+		ID:                  uid(1).String(),
+		Kind:                "expense",
+		GroupID:             &groupID,
+		GroupName:           "Home",
+		Description:         "Dinner at Lupa",
+		Category:            "dining",
+		Currency:            "USD",
+		TotalMinor:          8420,
+		Date:                "2026-11-20",
+		Notes:               "yum",
+		SplitMethod:         "equal",
+		ExtrasMinor:         0,
+		Payers:              []expensetransport.Payer{{Person: person(alex), PaidMinor: 8420}},
+		Shares:              []expensetransport.Share{{Person: person(alex), OwedMinor: 4210}, {Person: person(sam), OwedMinor: 4210}},
+		Items:               []expensetransport.Item{{ID: uid(3).String(), Name: "Pasta", AmountMinor: 2400, PersonIDs: []string{alex.ID.String()}}},
+		Repeat:              "monthly",
+		RecurringScheduleID: &scheduleID,
+		ReceiptURL:          &receiptURL,
+		CommentCount:        2,
+		MyEffectMinor:       4210,
+		CreatedBy:           person(alex),
+		UpdatedBy:           person(sam),
+		CreatedAt:           "2026-11-20T10:00:00Z",
+		UpdatedAt:           "2026-11-20T10:00:00Z",
+		DeletedAt:           nil,
+	}
+}
+
+func person(user domainuser.User) persontransport.Person {
+	return persontransport.New(user)
+}
+
+func newHandler(t *testing.T, service expensesapi.ExpenseService, authService sharedapi.AuthService) http.Handler {
+	t.Helper()
+
+	return apitest.NewHumaHandler(func(api huma.API) {
+		expensesapi.RegisterRoutes(api, authService, service)
+	})
+}
+
+func expectAuthenticated(authService *sharedapi.AuthServiceMock, user domainuser.User) {
+	authService.EXPECT().Authenticate(mock.Anything, authservice.AuthenticateInput{SessionToken: "unit-token"}).Return(authservice.AuthenticateOutput{User: user}, nil)
+}
+
+func TestGetExpenseReturnsFullBody(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().GetExpense(mock.Anything, expenseservice.GetExpenseInput{Actor: alex, ExpenseID: uid(1)}).Return(sampleExpense(), nil)
+
+	handler := newHandler(t, service, authService)
+
+	var body expensetransport.Expense
+	resp := apitest.DoJSON(t, handler, http.MethodGet, "/v1/expenses/"+uid(1).String(), nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Empty(t, cmp.Diff(expectedExpenseBody(), body))
+}
+
+func TestGetExpenseNotFound(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().GetExpense(mock.Anything, mock.Anything).Return(domainexpense.Expense{}, domainexpense.ErrExpenseNotFound)
+
+	handler := newHandler(t, service, authService)
+
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodGet, "/v1/expenses/"+uid(9).String(), nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusNotFound,
+		Title:  "Not Found",
+		Detail: "expense not found",
+		Key:    sharedapi.ErrorKeyNotFound,
+	}, body))
+}
+
+func TestListExpenses(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	sample := sampleExpense()
+	cursor := domainexpense.Cursor{Date: sample.Date, CreatedAt: sample.CreatedAt, ID: sample.ID}
+	nextCursor, encodeErr := sharedapi.EncodeCursor(struct {
+		Date      string `json:"date"`
+		CreatedAt string `json:"created_at"`
+		ID        string `json:"id"`
+	}{Date: "2026-11-20", CreatedAt: "2026-11-20T10:00:00Z", ID: uid(1).String()})
+	require.NoError(t, encodeErr)
+	service.EXPECT().ListExpenses(mock.Anything, mock.MatchedBy(func(input expenseservice.ListExpensesInput) bool {
+		return input.Actor.ID == alex.ID &&
+			input.Query.GroupID == uid(2) &&
+			input.Query.PersonID == sam.ID &&
+			input.Query.Search == "dinner" &&
+			input.Query.Category == domaincategory.Dining &&
+			input.Query.Kind == domainexpense.KindExpense &&
+			input.Query.IncludeDeleted &&
+			input.Query.Limit == 10 &&
+			input.Query.FromDate.Equal(time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)) &&
+			input.Query.ToDate.Equal(time.Date(2026, time.November, 30, 0, 0, 0, 0, time.UTC))
+	})).Return(domainexpense.Page{Expenses: []domainexpense.Expense{sample}, NextCursor: &cursor}, nil)
+
+	handler := newHandler(t, service, authService)
+
+	var body expensesapi.ListExpensesResponseBody
+	path := fmt.Sprintf("/v1/expenses?group_id=%s&person_id=%s&q=dinner&category=dining&kind=expense&date_from=2026-11-01&date_to=2026-11-30&include_deleted=true&limit=10", uid(2), sam.ID)
+	resp := apitest.DoJSON(t, handler, http.MethodGet, path, nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Empty(t, cmp.Diff(expensesapi.ListExpensesResponseBody{
+		Expenses:   []expensetransport.Expense{expectedExpenseBody()},
+		NextCursor: &nextCursor,
+	}, body))
+}
+
+func TestListExpensesDefaultsLimitAndCursorRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+
+	var capturedCursor *domainexpense.Cursor
+	service.EXPECT().ListExpenses(mock.Anything, mock.MatchedBy(func(input expenseservice.ListExpensesInput) bool {
+		capturedCursor = input.Query.Cursor
+		return input.Query.Limit == 50 && input.Query.Cursor != nil
+	})).Return(domainexpense.Page{Expenses: []domainexpense.Expense{}}, nil)
+
+	handler := newHandler(t, service, authService)
+	first, err := sharedapi.EncodeCursor(struct {
+		Date      string `json:"date"`
+		CreatedAt string `json:"created_at"`
+		ID        string `json:"id"`
+	}{Date: "2026-11-20", CreatedAt: "2026-11-20T10:00:00Z", ID: uid(1).String()})
+	require.NoError(t, err)
+
+	var body expensesapi.ListExpensesResponseBody
+	resp := apitest.DoJSON(t, handler, http.MethodGet, "/v1/expenses?cursor="+first, nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.NotNil(t, capturedCursor)
+	require.Equal(t, uid(1), capturedCursor.ID)
+	require.Equal(t, time.Date(2026, time.November, 20, 0, 0, 0, 0, time.UTC), capturedCursor.Date)
+	require.Equal(t, []expensetransport.Expense{}, body.Expenses)
+	require.Nil(t, body.NextCursor)
+}
+
+func TestListExpensesRejectsInvalidQuery(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		path   string
+		detail string
+	}{
+		{name: "limit", path: "/v1/expenses?limit=0", detail: "limit must be between 1 and 200"},
+		{name: "group id", path: "/v1/expenses?group_id=nope", detail: "group_id must be a uuid"},
+		{name: "person id", path: "/v1/expenses?person_id=nope", detail: "person_id must be a uuid"},
+		{name: "category", path: "/v1/expenses?category=pizza", detail: "category is not a known category"},
+		{name: "kind", path: "/v1/expenses?kind=refund", detail: "kind must be expense or payment"},
+		{name: "date from", path: "/v1/expenses?date_from=20-11-2026", detail: "date_from must be a date in YYYY-MM-DD"},
+		{name: "cursor", path: "/v1/expenses?cursor=not-a-cursor", detail: "cursor is invalid"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			authService := sharedapi.NewAuthServiceMock(t)
+			service := expensesapi.NewExpenseServiceMock(t)
+			expectAuthenticated(authService, alex)
+
+			handler := newHandler(t, service, authService)
+
+			var body sharedapi.ErrorModel
+			resp := apitest.DoJSON(t, handler, http.MethodGet, tt.path, nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+			require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+			require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+				Status: http.StatusUnprocessableEntity,
+				Title:  "Unprocessable Entity",
+				Detail: tt.detail,
+				Key:    sharedapi.ErrorKeyInvalidRequest,
+			}, body))
+		})
+	}
+}
+
+func TestCreateExpense(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().CreateExpense(mock.Anything, mock.MatchedBy(func(input expenseservice.CreateExpenseInput) bool {
+		return input.Actor.ID == alex.ID &&
+			!input.ViaAgent &&
+			input.Expense.GroupID == uid(2) &&
+			input.Expense.Description == "Dinner at Lupa" &&
+			input.Expense.TotalMinor == 8420 &&
+			input.Expense.Category == domaincategory.Dining &&
+			input.Expense.Date.Equal(time.Date(2026, time.November, 20, 0, 0, 0, 0, time.UTC)) &&
+			input.Expense.Repeat == domainexpense.RepeatMonthly &&
+			len(input.Expense.Payers) == 1 &&
+			input.Expense.Payers[0].Person.ID == alex.ID &&
+			input.Expense.Split.Method == domainsplit.MethodPercent &&
+			input.Expense.Split.Participants[0].Value == "50"
+	})).Return(sampleExpense(), nil)
+
+	handler := newHandler(t, service, authService)
+
+	request := map[string]any{
+		"group_id":    uid(2).String(),
+		"description": "Dinner at Lupa",
+		"category":    "dining",
+		"currency":    "USD",
+		"total_minor": 8420,
+		"date":        "2026-11-20",
+		"notes":       "yum",
+		"payers":      []map[string]any{{"person_id": alex.ID.String(), "paid_minor": 8420}},
+		"split": map[string]any{
+			"method":       "percent",
+			"participants": []map[string]any{{"person_id": alex.ID.String(), "value": "50"}, {"person_id": sam.ID.String(), "value": "50"}},
+		},
+		"repeat": "monthly",
+	}
+	var body expensetransport.Expense
+	resp := apitest.DoJSON(t, handler, http.MethodPost, "/v1/expenses", request, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	require.Empty(t, cmp.Diff(expectedExpenseBody(), body))
+}
+
+func TestCreateExpenseSplitError(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().CreateExpense(mock.Anything, mock.Anything).Return(domainexpense.Expense{}, fmt.Errorf("%w: %w", domainexpense.ErrInvalidSplit, fmt.Errorf("%w add up to 99.5, not 100", domainsplit.ErrPercentTotal)))
+
+	handler := newHandler(t, service, authService)
+
+	request := map[string]any{
+		"description": "Dinner",
+		"currency":    "USD",
+		"total_minor": 8420,
+		"date":        "2026-11-20",
+		"payers":      []map[string]any{{"person_id": alex.ID.String(), "paid_minor": 8420}},
+		"split":       map[string]any{"method": "equal", "participants": []map[string]any{{"person_id": alex.ID.String()}}},
+	}
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodPost, "/v1/expenses", request, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusUnprocessableEntity,
+		Title:  "Unprocessable Entity",
+		Detail: "split percents add up to 99.5, not 100",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}
+
+func TestCreateExpensePersonNotInGroup(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().CreateExpense(mock.Anything, mock.Anything).Return(domainexpense.Expense{}, &domainexpense.PersonNotInGroupError{PersonName: "Grandma"})
+
+	handler := newHandler(t, service, authService)
+
+	request := map[string]any{
+		"group_id":    uid(2).String(),
+		"description": "Dinner",
+		"currency":    "USD",
+		"total_minor": 1000,
+		"date":        "2026-11-20",
+		"payers":      []map[string]any{{"person_id": alex.ID.String(), "paid_minor": 1000}},
+		"split":       map[string]any{"method": "equal", "participants": []map[string]any{{"person_id": alex.ID.String()}}},
+	}
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodPost, "/v1/expenses", request, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusUnprocessableEntity,
+		Title:  "Unprocessable Entity",
+		Detail: "Grandma is not a current member of this group",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}
+
+func TestDeleteExpense(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().DeleteExpense(mock.Anything, expenseservice.DeleteExpenseInput{Actor: alex, ExpenseID: uid(1)}).Return(sampleExpense(), nil)
+
+	handler := newHandler(t, service, authService)
+
+	resp := apitest.DoJSON(t, handler, http.MethodDelete, "/v1/expenses/"+uid(1).String(), nil, nil, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+}
+
+func TestPreviewExpense(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().PreviewExpense(mock.Anything, mock.Anything).Return(expenseservice.PreviewExpenseOutput{Shares: []domainexpense.Share{
+		{Person: alex, OwedMinor: 4210},
+		{Person: sam, OwedMinor: 4210},
+	}}, nil)
+
+	handler := newHandler(t, service, authService)
+
+	request := map[string]any{
+		"description": "Dinner",
+		"currency":    "USD",
+		"total_minor": 8420,
+		"date":        "2026-11-20",
+		"payers":      []map[string]any{{"person_id": alex.ID.String(), "paid_minor": 8420}},
+		"split":       map[string]any{"method": "equal", "participants": []map[string]any{{"person_id": alex.ID.String()}, {"person_id": sam.ID.String()}}},
+	}
+	var body expensesapi.PreviewExpenseResponseBody
+	resp := apitest.DoJSON(t, handler, http.MethodPost, "/v1/expenses/preview", request, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Empty(t, cmp.Diff(expensesapi.PreviewExpenseResponseBody{Shares: []expensesapi.PreviewShareBody{
+		{PersonID: alex.ID.String(), OwedMinor: 4210},
+		{PersonID: sam.ID.String(), OwedMinor: 4210},
+	}}, body))
+}
+
+func TestComments(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	created := time.Date(2026, time.November, 20, 11, 0, 0, 0, time.UTC)
+	comment := domainexpense.Comment{ID: uid(7), ExpenseID: uid(1), Author: sam, Body: "I paid the tip", CreatedAt: created}
+	service.EXPECT().ListComments(mock.Anything, expenseservice.ListCommentsInput{Actor: alex, ExpenseID: uid(1)}).Return([]domainexpense.Comment{comment}, nil)
+	service.EXPECT().AddComment(mock.Anything, expenseservice.AddCommentInput{Actor: alex, ExpenseID: uid(1), Body: "thanks"}).Return(comment, nil)
+	service.EXPECT().DeleteComment(mock.Anything, expenseservice.DeleteCommentInput{Actor: alex, ExpenseID: uid(1), CommentID: uid(7)}).Return(nil)
+
+	handler := newHandler(t, service, authService)
+	expected := expensesapi.CommentBody{ID: uid(7).String(), Author: person(sam), Body: "I paid the tip", CreatedAt: "2026-11-20T11:00:00Z"}
+
+	var listBody expensesapi.ListCommentsResponseBody
+	resp := apitest.DoJSON(t, handler, http.MethodGet, "/v1/expenses/"+uid(1).String()+"/comments", nil, &listBody, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Empty(t, cmp.Diff(expensesapi.ListCommentsResponseBody{Comments: []expensesapi.CommentBody{expected}}, listBody))
+
+	var addBody expensesapi.CommentBody
+	resp = apitest.DoJSON(t, handler, http.MethodPost, "/v1/expenses/"+uid(1).String()+"/comments", map[string]string{"body": "thanks"}, &addBody, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusCreated, resp.StatusCode)
+	require.Empty(t, cmp.Diff(expected, addBody))
+
+	resp = apitest.DoJSON(t, handler, http.MethodDelete, "/v1/expenses/"+uid(1).String()+"/comments/"+uid(7).String(), nil, nil, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusNoContent, resp.StatusCode)
+}
+
+func TestDeleteCommentNotAuthor(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().DeleteComment(mock.Anything, mock.Anything).Return(domainexpense.ErrCommentNotAuthor)
+
+	handler := newHandler(t, service, authService)
+
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodDelete, "/v1/expenses/"+uid(1).String()+"/comments/"+uid(7).String(), nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusNotFound, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusNotFound,
+		Title:  "Not Found",
+		Detail: "comment not found",
+		Key:    sharedapi.ErrorKeyNotFound,
+	}, body))
+}
+
+func TestPutReceipt(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().SetReceipt(mock.Anything, mock.MatchedBy(func(input expenseservice.SetReceiptInput) bool {
+		return input.Actor.ID == alex.ID && input.ExpenseID == uid(1) && bytes.Equal(input.Data, []byte("not-really-a-png"))
+	})).Return(sampleExpense(), nil)
+
+	handler := newHandler(t, service, authService)
+
+	var payload bytes.Buffer
+	writer := multipart.NewWriter(&payload)
+	part, err := writer.CreateFormFile("file", "receipt.png")
+	require.NoError(t, err)
+	_, err = part.Write([]byte("not-really-a-png"))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	resp := apitest.DoRaw(t, handler, http.MethodPut, "/v1/expenses/"+uid(1).String()+"/receipt", &payload,
+		apitest.WithHeader("Content-Type", writer.FormDataContentType()),
+		apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	body := apitest.DecodeJSON[expensetransport.Expense](t, resp)
+	require.Empty(t, cmp.Diff(expectedExpenseBody(), body))
+}
+
+func TestPutReceiptTooLarge(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+
+	handler := newHandler(t, service, authService)
+
+	var payload bytes.Buffer
+	writer := multipart.NewWriter(&payload)
+	part, err := writer.CreateFormFile("file", "receipt.pdf")
+	require.NoError(t, err)
+	_, err = part.Write(bytes.Repeat([]byte("a"), 10<<20+1))
+	require.NoError(t, err)
+	require.NoError(t, writer.Close())
+
+	resp := apitest.DoRaw(t, handler, http.MethodPut, "/v1/expenses/"+uid(1).String()+"/receipt", &payload,
+		apitest.WithHeader("Content-Type", writer.FormDataContentType()),
+		apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusRequestEntityTooLarge, resp.StatusCode)
+}
+
+func TestGetReceiptStreamsFile(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().OpenReceipt(mock.Anything, expenseservice.OpenReceiptInput{Actor: alex, ExpenseID: uid(1)}).Return(expenseservice.ReceiptFile{
+		ContentType: "image/png",
+		Reader:      io.NopCloser(bytes.NewReader([]byte("png-bytes"))),
+	}, nil)
+
+	handler := newHandler(t, service, authService)
+
+	resp := apitest.DoRaw(t, handler, http.MethodGet, "/v1/expenses/"+uid(1).String()+"/receipt", nil, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	defer func() { require.NoError(t, resp.Body.Close()) }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "image/png", resp.Header.Get("Content-Type"))
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, []byte("png-bytes"), data)
+}
+
+func TestGetExpenseRejectsMalformedID(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+
+	handler := newHandler(t, service, authService)
+
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodGet, "/v1/expenses/not-a-uuid", nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusUnprocessableEntity,
+		Title:  "Unprocessable Entity",
+		Detail: "validation failed: ExpenseID failed uuid_rfc4122",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}
+
+func TestPreviewExpenseAcceptsNullGroup(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().PreviewExpense(mock.Anything, mock.MatchedBy(func(input expenseservice.PreviewExpenseInput) bool {
+		return input.Expense.GroupID == uuid.Nil
+	})).Return(expenseservice.PreviewExpenseOutput{Shares: []domainexpense.Share{{Person: alex, OwedMinor: 4210}}}, nil)
+
+	handler := newHandler(t, service, authService)
+
+	request := map[string]any{
+		"group_id":    nil,
+		"description": "Dinner",
+		"currency":    "USD",
+		"total_minor": 4210,
+		"date":        "2026-11-20",
+		"payers":      []map[string]any{{"person_id": alex.ID.String(), "paid_minor": 4210}},
+		"split":       map[string]any{"method": "equal", "participants": []map[string]any{{"person_id": alex.ID.String()}}},
+	}
+	var body expensesapi.PreviewExpenseResponseBody
+	resp := apitest.DoJSON(t, handler, http.MethodPost, "/v1/expenses/preview", request, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+}

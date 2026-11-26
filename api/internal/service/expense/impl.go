@@ -1,0 +1,821 @@
+package expense
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	domainactivity "github.com/pl3lee/chipin/api/internal/domain/activity"
+	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	"github.com/pl3lee/chipin/api/internal/gateway/receiptstore"
+)
+
+const (
+	defaultListLimit = 50
+	maxListLimit     = 200
+)
+
+type ExpenseServiceImpl struct {
+	repository ExpenseRepository
+	schedules  ScheduleRepository
+	receipts   ReceiptStore
+}
+
+func NewExpenseService(repository ExpenseRepository, schedules ScheduleRepository, receipts ReceiptStore) *ExpenseServiceImpl {
+	return &ExpenseServiceImpl{repository: repository, schedules: schedules, receipts: receipts}
+}
+
+// CreateExpenseInput is one expense to create on behalf of the actor.
+type CreateExpenseInput struct {
+	Actor    domainuser.User
+	ViaAgent bool
+	Expense  domainexpense.Input
+}
+
+// UpdateExpenseInput replaces every editable field of one expense.
+type UpdateExpenseInput struct {
+	Actor     domainuser.User
+	ViaAgent  bool
+	ExpenseID uuid.UUID
+	Expense   domainexpense.Input
+}
+
+// GetExpenseInput reads one expense the actor can see.
+type GetExpenseInput struct {
+	Actor     domainuser.User
+	ExpenseID uuid.UUID
+}
+
+// ListExpensesInput lists one page of expenses for the actor.
+type ListExpensesInput struct {
+	Actor domainuser.User
+	Query domainexpense.ListQuery
+}
+
+// DeleteExpenseInput soft deletes one expense.
+type DeleteExpenseInput struct {
+	Actor     domainuser.User
+	ViaAgent  bool
+	ExpenseID uuid.UUID
+}
+
+// RestoreExpenseInput restores one soft-deleted expense.
+type RestoreExpenseInput struct {
+	Actor     domainuser.User
+	ViaAgent  bool
+	ExpenseID uuid.UUID
+}
+
+// PreviewExpenseInput computes the shares of an expense without saving it.
+type PreviewExpenseInput struct {
+	Expense domainexpense.Input
+}
+
+// PreviewExpenseOutput is the computed share of every participant.
+type PreviewExpenseOutput struct {
+	Shares []domainexpense.Share
+}
+
+// CreatePaymentInput records money one person sent another.
+type CreatePaymentInput struct {
+	Actor    domainuser.User
+	ViaAgent bool
+	Payment  domainexpense.PaymentInput
+}
+
+// UpdatePaymentInput replaces one recorded payment.
+type UpdatePaymentInput struct {
+	Actor     domainuser.User
+	ViaAgent  bool
+	ExpenseID uuid.UUID
+	Payment   domainexpense.PaymentInput
+}
+
+// ListCommentsInput reads the comment thread of one expense.
+type ListCommentsInput struct {
+	Actor     domainuser.User
+	ExpenseID uuid.UUID
+}
+
+// AddCommentInput posts one comment on an expense.
+type AddCommentInput struct {
+	Actor     domainuser.User
+	ViaAgent  bool
+	ExpenseID uuid.UUID
+	Body      string
+}
+
+// DeleteCommentInput deletes one comment the actor wrote.
+type DeleteCommentInput struct {
+	Actor     domainuser.User
+	ExpenseID uuid.UUID
+	CommentID uuid.UUID
+}
+
+// SetReceiptInput attaches one receipt file to an expense.
+type SetReceiptInput struct {
+	Actor     domainuser.User
+	ExpenseID uuid.UUID
+	Data      []byte
+}
+
+// OpenReceiptInput streams the receipt of one expense.
+type OpenReceiptInput struct {
+	Actor     domainuser.User
+	ExpenseID uuid.UUID
+}
+
+// ReceiptFile is an open receipt stream and its sniffed content type.
+type ReceiptFile struct {
+	ContentType string
+	Reader      io.ReadCloser
+}
+
+// DeleteReceiptInput removes the receipt of one expense.
+type DeleteReceiptInput struct {
+	Actor     domainuser.User
+	ExpenseID uuid.UUID
+}
+
+type preparedExpense struct {
+	expense  domainexpense.Expense
+	involved []uuid.UUID
+	members  []uuid.UUID
+}
+
+func (s *ExpenseServiceImpl) CreateExpense(ctx context.Context, input CreateExpenseInput) (domainexpense.Expense, error) {
+	now := time.Now().UTC()
+	prepared, err := s.prepare(ctx, input.Actor, input.Expense, now, nil)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	record, err := newActivity(input.Actor, input.ViaAgent, domainactivity.KindExpenseCreated, prepared.expense, activityRecipients(prepared.involved, prepared.members), nil, "", now)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	created, err := s.repository.CreateExpense(ctx, prepared.expense, record)
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("create expense: %w", err)
+	}
+	changed, syncErr := s.syncSchedule(ctx, input.Actor.ID, created, prepared.expense.Repeat, now)
+	if syncErr != nil {
+		return domainexpense.Expense{}, syncErr
+	}
+	if changed {
+		return s.load(ctx, input.Actor.ID, created.ID, false)
+	}
+
+	return created, nil
+}
+
+func (s *ExpenseServiceImpl) UpdateExpense(ctx context.Context, input UpdateExpenseInput) (domainexpense.Expense, error) {
+	now := time.Now().UTC()
+	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	if existing.IsPayment() {
+		return domainexpense.Expense{}, domainexpense.ErrNotExpense
+	}
+	prepared, err := s.prepare(ctx, input.Actor, input.Expense, now, &existing)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	prepareReplaceFields(&prepared.expense, existing, now)
+	recipients, recipientErr := s.recipientsForUpdate(ctx, existing, prepared)
+	if recipientErr != nil {
+		return domainexpense.Expense{}, recipientErr
+	}
+	record, err := newActivity(input.Actor, input.ViaAgent, domainactivity.KindExpenseUpdated, prepared.expense, recipients, domainexpense.ChangedFields(existing, prepared.expense), "", now)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	updated, err := s.repository.UpdateExpense(ctx, prepared.expense, record)
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("update expense: %w", err)
+	}
+	changed, syncErr := s.syncSchedule(ctx, input.Actor.ID, updated, prepared.expense.Repeat, now)
+	if syncErr != nil {
+		return domainexpense.Expense{}, syncErr
+	}
+	if changed {
+		return s.load(ctx, input.Actor.ID, updated.ID, false)
+	}
+	if updated.Repeat != prepared.expense.Repeat {
+		return s.load(ctx, input.Actor.ID, updated.ID, false)
+	}
+
+	return updated, nil
+}
+
+func (s *ExpenseServiceImpl) GetExpense(ctx context.Context, input GetExpenseInput) (domainexpense.Expense, error) {
+	return s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+}
+
+func (s *ExpenseServiceImpl) ListExpenses(ctx context.Context, input ListExpensesInput) (domainexpense.Page, error) {
+	query := input.Query
+	query.ActorUserID = input.Actor.ID
+	if query.Limit <= 0 {
+		query.Limit = defaultListLimit
+	}
+	if query.Limit > maxListLimit {
+		query.Limit = maxListLimit
+	}
+
+	page, err := s.repository.ListExpenses(ctx, query)
+	if err != nil {
+		return domainexpense.Page{}, fmt.Errorf("list expenses: %w", err)
+	}
+
+	return page, nil
+}
+
+func (s *ExpenseServiceImpl) DeleteExpense(ctx context.Context, input DeleteExpenseInput) (domainexpense.Expense, error) {
+	now := time.Now().UTC()
+	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	members, err := s.groupMembers(ctx, existing.GroupID)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	if err := s.stopScheduleFor(ctx, existing.ID, now); err != nil {
+		return domainexpense.Expense{}, err
+	}
+	record, err := newActivity(input.Actor, input.ViaAgent, domainactivity.KindExpenseDeleted, existing, activityRecipients(existing.InvolvedPersonIDs(), members), nil, "", now)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	deleted, err := s.repository.SetExpenseDeleted(ctx, domainexpense.Deletion{
+		ActorUserID: input.Actor.ID,
+		ExpenseID:   existing.ID,
+		Deleted:     true,
+		DeletedAt:   now,
+		UpdatedAt:   now,
+	}, record)
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("delete expense: %w", err)
+	}
+
+	return deleted, nil
+}
+
+func (s *ExpenseServiceImpl) RestoreExpense(ctx context.Context, input RestoreExpenseInput) (domainexpense.Expense, error) {
+	now := time.Now().UTC()
+	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, true)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	if !existing.Deleted() {
+		return existing, nil
+	}
+	members, err := s.groupMembers(ctx, existing.GroupID)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	record, err := newActivity(input.Actor, input.ViaAgent, domainactivity.KindExpenseRestored, existing, activityRecipients(existing.InvolvedPersonIDs(), members), nil, "", now)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	restored, err := s.repository.SetExpenseDeleted(ctx, domainexpense.Deletion{
+		ActorUserID: input.Actor.ID,
+		ExpenseID:   existing.ID,
+		Deleted:     false,
+		UpdatedAt:   now,
+	}, record)
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("restore expense: %w", err)
+	}
+
+	return restored, nil
+}
+
+func (s *ExpenseServiceImpl) PreviewExpense(ctx context.Context, input PreviewExpenseInput) (PreviewExpenseOutput, error) {
+	validated, err := input.Expense.Validated()
+	if err != nil {
+		return PreviewExpenseOutput{}, err
+	}
+	shares, err := validated.ComputedShares()
+	if err != nil {
+		return PreviewExpenseOutput{}, err
+	}
+
+	return PreviewExpenseOutput{Shares: shares}, nil
+}
+
+func (s *ExpenseServiceImpl) CreatePayment(ctx context.Context, input CreatePaymentInput) (domainexpense.Expense, error) {
+	now := time.Now().UTC()
+	paymentInput, err := input.Payment.PaymentValidated()
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	prepared, err := s.prepare(ctx, input.Actor, paymentInput, now, nil)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	record, err := newActivity(input.Actor, input.ViaAgent, domainactivity.KindPaymentRecorded, prepared.expense, activityRecipients(prepared.involved, prepared.members), nil, "", now)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	created, err := s.repository.CreateExpense(ctx, prepared.expense, record)
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("create payment: %w", err)
+	}
+
+	return created, nil
+}
+
+func (s *ExpenseServiceImpl) UpdatePayment(ctx context.Context, input UpdatePaymentInput) (domainexpense.Expense, error) {
+	now := time.Now().UTC()
+	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	if !existing.IsPayment() {
+		return domainexpense.Expense{}, domainexpense.ErrNotPayment
+	}
+	paymentInput, err := input.Payment.PaymentValidated()
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	prepared, err := s.prepare(ctx, input.Actor, paymentInput, now, &existing)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	prepareReplaceFields(&prepared.expense, existing, now)
+	recipients, recipientErr := s.recipientsForUpdate(ctx, existing, prepared)
+	if recipientErr != nil {
+		return domainexpense.Expense{}, recipientErr
+	}
+	record, err := newActivity(input.Actor, input.ViaAgent, domainactivity.KindPaymentUpdated, prepared.expense, recipients, nil, "", now)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	updated, err := s.repository.UpdateExpense(ctx, prepared.expense, record)
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("update payment: %w", err)
+	}
+
+	return updated, nil
+}
+
+func (s *ExpenseServiceImpl) ListComments(ctx context.Context, input ListCommentsInput) ([]domainexpense.Comment, error) {
+	if _, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false); err != nil {
+		return nil, err
+	}
+	comments, err := s.repository.ListComments(ctx, input.ExpenseID)
+	if err != nil {
+		return nil, fmt.Errorf("list comments: %w", err)
+	}
+
+	return comments, nil
+}
+
+func (s *ExpenseServiceImpl) AddComment(ctx context.Context, input AddCommentInput) (domainexpense.Comment, error) {
+	now := time.Now().UTC()
+	body := strings.TrimSpace(input.Body)
+	if body == "" || utf8.RuneCountInString(body) > domainexpense.MaxCommentLength {
+		return domainexpense.Comment{}, fmt.Errorf("%w must be between 1 and %d characters", domainexpense.ErrInvalidComment, domainexpense.MaxCommentLength)
+	}
+	expense, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	if err != nil {
+		return domainexpense.Comment{}, err
+	}
+	members, err := s.groupMembers(ctx, expense.GroupID)
+	if err != nil {
+		return domainexpense.Comment{}, err
+	}
+	commentID, err := uuid.NewV7()
+	if err != nil {
+		return domainexpense.Comment{}, fmt.Errorf("new comment id: %w", err)
+	}
+	record, err := newCommentActivity(input.Actor, input.ViaAgent, expense, activityRecipients(expense.InvolvedPersonIDs(), members), body, now)
+	if err != nil {
+		return domainexpense.Comment{}, err
+	}
+	created, err := s.repository.CreateComment(ctx, domainexpense.NewComment{
+		ID:        commentID,
+		ExpenseID: expense.ID,
+		AuthorID:  input.Actor.ID,
+		Body:      body,
+		CreatedAt: now,
+	}, record)
+	if err != nil {
+		return domainexpense.Comment{}, fmt.Errorf("add comment: %w", err)
+	}
+
+	return created, nil
+}
+
+func (s *ExpenseServiceImpl) DeleteComment(ctx context.Context, input DeleteCommentInput) error {
+	if _, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false); err != nil {
+		return err
+	}
+	comment, err := s.repository.GetComment(ctx, input.ExpenseID, input.CommentID)
+	if err != nil {
+		return err
+	}
+	if comment.Author.ID != input.Actor.ID {
+		return domainexpense.ErrCommentNotAuthor
+	}
+	if err := s.repository.DeleteComment(ctx, domainexpense.CommentDeletion{
+		ActorUserID: input.Actor.ID,
+		ExpenseID:   input.ExpenseID,
+		CommentID:   input.CommentID,
+		DeletedAt:   time.Now().UTC(),
+	}); err != nil {
+		return fmt.Errorf("delete comment: %w", err)
+	}
+
+	return nil
+}
+
+func (s *ExpenseServiceImpl) SetReceipt(ctx context.Context, input SetReceiptInput) (domainexpense.Expense, error) {
+	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	saved, err := s.receipts.Save(ctx, receiptstore.SaveInput{
+		ExpenseID:    existing.ID,
+		PreviousPath: existing.ReceiptPath,
+		Data:         input.Data,
+	})
+	if err != nil {
+		return domainexpense.Expense{}, receiptError(err)
+	}
+	updated, updateErr := s.repository.SetExpenseReceipt(ctx, domainexpense.ReceiptUpdate{
+		ActorUserID: input.Actor.ID,
+		ExpenseID:   existing.ID,
+		Path:        saved.Path,
+		ContentType: saved.ContentType,
+		UpdatedAt:   time.Now().UTC(),
+	})
+	if updateErr != nil {
+		_ = s.receipts.Delete(ctx, saved.Path)
+		return domainexpense.Expense{}, fmt.Errorf("set expense receipt: %w", updateErr)
+	}
+
+	return updated, nil
+}
+
+func (s *ExpenseServiceImpl) OpenReceipt(ctx context.Context, input OpenReceiptInput) (ReceiptFile, error) {
+	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	if err != nil {
+		return ReceiptFile{}, err
+	}
+	if !existing.HasReceipt() {
+		return ReceiptFile{}, domainexpense.ErrReceiptNotFound
+	}
+	reader, err := s.receipts.Open(ctx, existing.ReceiptPath)
+	if err != nil {
+		return ReceiptFile{}, receiptError(err)
+	}
+
+	return ReceiptFile{ContentType: existing.ReceiptContentType, Reader: reader}, nil
+}
+
+func (s *ExpenseServiceImpl) DeleteReceipt(ctx context.Context, input DeleteReceiptInput) (domainexpense.Expense, error) {
+	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	if !existing.HasReceipt() {
+		return existing, nil
+	}
+	updated, err := s.repository.SetExpenseReceipt(ctx, domainexpense.ReceiptUpdate{
+		ActorUserID: input.Actor.ID,
+		ExpenseID:   existing.ID,
+		UpdatedAt:   time.Now().UTC(),
+	})
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("delete expense receipt: %w", err)
+	}
+	if err := s.receipts.Delete(ctx, existing.ReceiptPath); err != nil {
+		return domainexpense.Expense{}, receiptError(err)
+	}
+
+	return updated, nil
+}
+
+func (s *ExpenseServiceImpl) prepare(ctx context.Context, actor domainuser.User, input domainexpense.Input, now time.Time, existing *domainexpense.Expense) (preparedExpense, error) {
+	validated, err := input.Validated()
+	if err != nil {
+		return preparedExpense{}, err
+	}
+	shares, err := validated.ComputedShares()
+	if err != nil {
+		return preparedExpense{}, err
+	}
+	peopleIDs := involvedPersonIDs(validated)
+	people, err := s.peopleByID(ctx, peopleIDs)
+	if err != nil {
+		return preparedExpense{}, err
+	}
+	involved := make([]uuid.UUID, 0, len(peopleIDs))
+	for _, personID := range peopleIDs {
+		if _, ok := people[personID]; !ok {
+			return preparedExpense{}, fmt.Errorf("%w: %s", domainexpense.ErrPersonNotFound, personID)
+		}
+		involved = append(involved, personID)
+	}
+	var members []uuid.UUID
+	if validated.GroupID != uuid.Nil {
+		members, err = s.repository.ListGroupMemberIDs(ctx, validated.GroupID)
+		if err != nil {
+			return preparedExpense{}, fmt.Errorf("list group members: %w", err)
+		}
+		if !slices.Contains(members, actor.ID) {
+			return preparedExpense{}, domainexpense.ErrGroupNotFound
+		}
+		for _, personID := range involved {
+			if !slices.Contains(members, personID) {
+				return preparedExpense{}, &domainexpense.PersonNotInGroupError{PersonName: people[personID].Name}
+			}
+		}
+	} else if !slices.Contains(involved, actor.ID) {
+		return preparedExpense{}, domainexpense.ErrNotInvolved
+	}
+
+	expenseID, err := uuid.NewV7()
+	if err != nil {
+		return preparedExpense{}, fmt.Errorf("new expense id: %w", err)
+	}
+	built := domainexpense.Expense{
+		ID:          expenseID,
+		Kind:        validated.Kind,
+		GroupID:     validated.GroupID,
+		Description: validated.Description,
+		Category:    validated.Category,
+		Currency:    validated.Currency,
+		TotalMinor:  validated.TotalMinor,
+		SplitMethod: validated.Split.Method,
+		ExtrasMinor: validated.Split.ExtrasMinor,
+		Date:        dateOnly(validated.Date),
+		Notes:       validated.Notes,
+		Repeat:      validated.Repeat,
+		Payers:      validated.Payers,
+		Shares:      shares,
+		CreatedBy:   domainuser.User{ID: actor.ID},
+		UpdatedBy:   domainuser.User{ID: actor.ID},
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	built.Items, err = buildItems(validated.Split.Items, people)
+	if err != nil {
+		return preparedExpense{}, err
+	}
+
+	return preparedExpense{expense: built, involved: involved, members: members}, nil
+}
+
+func prepareReplaceFields(expense *domainexpense.Expense, existing domainexpense.Expense, now time.Time) {
+	expense.ID = existing.ID
+	expense.CreatedBy = existing.CreatedBy
+	expense.CreatedAt = existing.CreatedAt
+	expense.UpdatedAt = now
+	expense.ReceiptPath = existing.ReceiptPath
+	expense.ReceiptContentType = existing.ReceiptContentType
+	expense.RecurringScheduleID = existing.RecurringScheduleID
+	expense.DeletedAt = existing.DeletedAt
+}
+
+func (s *ExpenseServiceImpl) recipientsForUpdate(ctx context.Context, existing domainexpense.Expense, prepared preparedExpense) ([]uuid.UUID, error) {
+	recipients := activityRecipients(existing.InvolvedPersonIDs(), prepared.involved, prepared.members)
+	if existing.GroupID != uuid.Nil && existing.GroupID != prepared.expense.GroupID {
+		previousMembers, err := s.repository.ListGroupMemberIDs(ctx, existing.GroupID)
+		if err != nil {
+			return nil, fmt.Errorf("list group members: %w", err)
+		}
+		recipients = activityRecipients(recipients, previousMembers)
+	}
+
+	return recipients, nil
+}
+
+func (s *ExpenseServiceImpl) groupMembers(ctx context.Context, groupID uuid.UUID) ([]uuid.UUID, error) {
+	if groupID == uuid.Nil {
+		return nil, nil
+	}
+	members, err := s.repository.ListGroupMemberIDs(ctx, groupID)
+	if err != nil {
+		return nil, fmt.Errorf("list group members: %w", err)
+	}
+
+	return members, nil
+}
+
+func (s *ExpenseServiceImpl) peopleByID(ctx context.Context, ids []uuid.UUID) (map[uuid.UUID]domainuser.User, error) {
+	people, err := s.repository.ListPeopleByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list people: %w", err)
+	}
+	byID := make(map[uuid.UUID]domainuser.User, len(people))
+	for _, person := range people {
+		byID[person.ID] = person
+	}
+
+	return byID, nil
+}
+
+func (s *ExpenseServiceImpl) load(ctx context.Context, actorID uuid.UUID, expenseID uuid.UUID, includeDeleted bool) (domainexpense.Expense, error) {
+	expense, err := s.repository.GetExpense(ctx, domainexpense.GetInput{
+		ActorUserID:    actorID,
+		ExpenseID:      expenseID,
+		IncludeDeleted: includeDeleted,
+	})
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+
+	return expense, nil
+}
+
+func (s *ExpenseServiceImpl) syncSchedule(ctx context.Context, actorID uuid.UUID, expense domainexpense.Expense, repeat domainexpense.Repeat, now time.Time) (bool, error) {
+	if !repeat.Active() && expense.RecurringScheduleID == uuid.Nil {
+		return false, nil
+	}
+	schedule, err := s.schedules.GetActiveScheduleByTemplate(ctx, expense.ID)
+	switch {
+	case errors.Is(err, domainexpense.ErrScheduleNotFound):
+		if !repeat.Active() {
+			return false, nil
+		}
+		scheduleID, idErr := uuid.NewV7()
+		if idErr != nil {
+			return false, fmt.Errorf("new schedule id: %w", idErr)
+		}
+		if _, createErr := s.schedules.CreateSchedule(ctx, domainexpense.ScheduleInput{
+			ID:                scheduleID,
+			TemplateExpenseID: expense.ID,
+			Frequency:         repeat,
+			NextDate:          repeat.Next(expense.Date),
+			CreatedByUserID:   actorID,
+			CreatedAt:         now,
+		}); createErr != nil {
+			return false, fmt.Errorf("create recurring schedule: %w", createErr)
+		}
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("get recurring schedule: %w", err)
+	}
+	if !repeat.Active() {
+		if _, stopErr := s.schedules.StopSchedule(ctx, domainexpense.ScheduleStop{ID: schedule.ID, StoppedAt: now}); stopErr != nil {
+			return false, fmt.Errorf("stop recurring schedule: %w", stopErr)
+		}
+		return true, nil
+	}
+	if schedule.Frequency != repeat {
+		if _, updateErr := s.schedules.UpdateScheduleFrequency(ctx, domainexpense.ScheduleUpdate{ID: schedule.ID, Frequency: repeat}); updateErr != nil {
+			return false, fmt.Errorf("update recurring schedule: %w", updateErr)
+		}
+		return true, nil
+	}
+
+	return false, nil
+}
+
+func (s *ExpenseServiceImpl) stopScheduleFor(ctx context.Context, expenseID uuid.UUID, now time.Time) error {
+	schedule, err := s.schedules.GetActiveScheduleByTemplate(ctx, expenseID)
+	if errors.Is(err, domainexpense.ErrScheduleNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get recurring schedule: %w", err)
+	}
+	if _, stopErr := s.schedules.StopSchedule(ctx, domainexpense.ScheduleStop{ID: schedule.ID, StoppedAt: now}); stopErr != nil {
+		return fmt.Errorf("stop recurring schedule: %w", stopErr)
+	}
+
+	return nil
+}
+
+func newActivity(actor domainuser.User, viaAgent bool, kind domainactivity.Kind, expense domainexpense.Expense, recipients []uuid.UUID, changedFields []string, commentBody string, now time.Time) (domainactivity.NewActivity, error) {
+	activityID, err := uuid.NewV7()
+	if err != nil {
+		return domainactivity.NewActivity{}, fmt.Errorf("new activity id: %w", err)
+	}
+	total := expense.TotalMinor
+	payload := domainactivity.Payload{
+		ExpenseDescription: expense.Description,
+		TotalMinor:         &total,
+		Currency:           expense.Currency.String(),
+		ChangedFields:      changedFields,
+		CommentBody:        commentBody,
+	}
+
+	return domainactivity.NewActivity{
+		ID:          activityID,
+		ActorUserID: actor.ID,
+		ViaAgent:    viaAgent,
+		Kind:        kind,
+		GroupID:     expense.GroupID,
+		ExpenseID:   expense.ID,
+		Payload:     payload,
+		Recipients:  recipients,
+		CreatedAt:   now,
+	}, nil
+}
+
+func newCommentActivity(actor domainuser.User, viaAgent bool, expense domainexpense.Expense, recipients []uuid.UUID, body string, now time.Time) (domainactivity.NewActivity, error) {
+	return newActivity(actor, viaAgent, domainactivity.KindCommentAdded, expense, recipients, nil, body, now)
+}
+
+func activityRecipients(groups ...[]uuid.UUID) []uuid.UUID {
+	seen := make(map[uuid.UUID]struct{}, 8)
+	recipients := make([]uuid.UUID, 0, 8)
+	for _, group := range groups {
+		for _, id := range group {
+			if id == uuid.Nil {
+				continue
+			}
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			recipients = append(recipients, id)
+		}
+	}
+
+	return recipients
+}
+
+func involvedPersonIDs(input domainexpense.Input) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(input.Payers)+len(input.Split.Participants))
+	seen := make(map[uuid.UUID]struct{}, cap(ids))
+	add := func(id uuid.UUID) {
+		if id == uuid.Nil {
+			return
+		}
+		if _, ok := seen[id]; ok {
+			return
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	for _, payer := range input.Payers {
+		add(payer.Person.ID)
+	}
+	for _, participant := range input.Split.Participants {
+		add(participant.PersonID)
+	}
+	for _, item := range input.Split.Items {
+		for _, personID := range item.PersonIDs {
+			add(personID)
+		}
+	}
+
+	return ids
+}
+
+func buildItems(items []domainexpense.ItemInput, people map[uuid.UUID]domainuser.User) ([]domainexpense.Item, error) {
+	built := make([]domainexpense.Item, 0, len(items))
+	for _, item := range items {
+		itemID, err := uuid.NewV7()
+		if err != nil {
+			return nil, fmt.Errorf("new item id: %w", err)
+		}
+		assignees := make([]domainuser.User, 0, len(item.PersonIDs))
+		for _, personID := range item.PersonIDs {
+			person, ok := people[personID]
+			if !ok {
+				return nil, fmt.Errorf("%w: %s", domainexpense.ErrPersonNotFound, personID)
+			}
+			assignees = append(assignees, person)
+		}
+		built = append(built, domainexpense.Item{
+			ID:          itemID,
+			Name:        item.Name,
+			AmountMinor: item.AmountMinor,
+			People:      assignees,
+		})
+	}
+
+	return built, nil
+}
+
+func dateOnly(value time.Time) time.Time {
+	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+func receiptError(err error) error {
+	switch {
+	case errors.Is(err, receiptstore.ErrUnsupportedContentType):
+		return domainexpense.ErrReceiptUnsupported
+	case errors.Is(err, receiptstore.ErrTooLarge):
+		return domainexpense.ErrReceiptTooLarge
+	case errors.Is(err, receiptstore.ErrEmpty):
+		return domainexpense.ErrReceiptEmpty
+	case errors.Is(err, receiptstore.ErrNotFound):
+		return domainexpense.ErrReceiptNotFound
+	default:
+		return err
+	}
+}

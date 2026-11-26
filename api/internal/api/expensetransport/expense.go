@@ -1,0 +1,297 @@
+// Package expensetransport owns the Expense JSON shape and the ExpenseInput
+// request shape the REST API, MCP tools and balances views share.
+package expensetransport
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	persontransport "github.com/pl3lee/chipin/api/internal/api/persontransport"
+	domaincategory "github.com/pl3lee/chipin/api/internal/domain/category"
+	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
+	domainmoney "github.com/pl3lee/chipin/api/internal/domain/money"
+	domainsplit "github.com/pl3lee/chipin/api/internal/domain/split"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+)
+
+// Payer is one person who paid part of an expense.
+type Payer struct {
+	Person    persontransport.Person `json:"person"`
+	PaidMinor int64                  `json:"paid_minor"`
+}
+
+// Share is one person's computed part of an expense and the raw split value the
+// person typed.
+type Share struct {
+	Person    persontransport.Person `json:"person"`
+	OwedMinor int64                  `json:"owed_minor"`
+	Value     string                 `json:"value"`
+}
+
+// Item is one itemized line and the ids of the people it is assigned to.
+type Item struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	AmountMinor int64    `json:"amount_minor"`
+	PersonIDs   []string `json:"person_ids"`
+}
+
+// Expense is the Expense shape every expense and payment endpoint returns.
+type Expense struct {
+	ID                  string                 `json:"id"`
+	Kind                string                 `json:"kind"`
+	GroupID             *string                `json:"group_id"`
+	GroupName           string                 `json:"group_name"`
+	Description         string                 `json:"description"`
+	Category            string                 `json:"category"`
+	Currency            string                 `json:"currency"`
+	TotalMinor          int64                  `json:"total_minor"`
+	Date                string                 `json:"date"`
+	Notes               string                 `json:"notes"`
+	SplitMethod         string                 `json:"split_method"`
+	ExtrasMinor         int64                  `json:"extras_minor"`
+	Payers              []Payer                `json:"payers"`
+	Shares              []Share                `json:"shares"`
+	Items               []Item                 `json:"items"`
+	Repeat              string                 `json:"repeat"`
+	RecurringScheduleID *string                `json:"recurring_schedule_id"`
+	ReceiptURL          *string                `json:"receipt_url"`
+	CommentCount        int                    `json:"comment_count"`
+	MyEffectMinor       int64                  `json:"my_effect_minor"`
+	CreatedBy           persontransport.Person `json:"created_by"`
+	UpdatedBy           persontransport.Person `json:"updated_by"`
+	CreatedAt           string                 `json:"created_at"`
+	UpdatedAt           string                 `json:"updated_at"`
+	DeletedAt           *string                `json:"deleted_at"`
+}
+
+// PayerInput is one payer in an ExpenseInput.
+type PayerInput struct {
+	PersonID  string `json:"person_id"`
+	PaidMinor int64  `json:"paid_minor"`
+}
+
+// ParticipantInput is one participant in an ExpenseInput split.
+type ParticipantInput struct {
+	PersonID string `json:"person_id"`
+	Value    string `json:"value,omitempty"`
+}
+
+// ItemInput is one itemized line in an ExpenseInput split.
+type ItemInput struct {
+	Name        string   `json:"name"`
+	AmountMinor int64    `json:"amount_minor"`
+	PersonIDs   []string `json:"person_ids"`
+}
+
+// SplitInput is the split part of an ExpenseInput.
+type SplitInput struct {
+	Method       string             `json:"method"`
+	Participants []ParticipantInput `json:"participants,omitempty"`
+	Items        []ItemInput        `json:"items,omitempty"`
+	ExtrasMinor  int64              `json:"extras_minor,omitempty"`
+}
+
+// Input is the ExpenseInput shape create, update and preview accept.
+type Input struct {
+	GroupID     *string      `json:"group_id,omitempty"`
+	Description string       `json:"description"`
+	Category    string       `json:"category,omitempty"`
+	Currency    string       `json:"currency"`
+	TotalMinor  int64        `json:"total_minor"`
+	Date        string       `json:"date"`
+	Notes       string       `json:"notes,omitempty"`
+	Payers      []PayerInput `json:"payers"`
+	Split       SplitInput   `json:"split"`
+	Repeat      string       `json:"repeat,omitempty"`
+}
+
+// NewExpense maps a stored expense onto the Expense shape.
+func NewExpense(expense domainexpense.Expense) Expense {
+	out := Expense{
+		ID:                  expense.ID.String(),
+		Kind:                string(expense.Kind),
+		GroupID:             optionalUUID(expense.GroupID),
+		GroupName:           expense.GroupName,
+		Description:         expense.Description,
+		Category:            string(expense.Category),
+		Currency:            expense.Currency.String(),
+		TotalMinor:          expense.TotalMinor,
+		Date:                expense.Date.Format(time.DateOnly),
+		Notes:               expense.Notes,
+		SplitMethod:         string(expense.SplitMethod),
+		ExtrasMinor:         expense.ExtrasMinor,
+		Payers:              make([]Payer, 0, len(expense.Payers)),
+		Shares:              make([]Share, 0, len(expense.Shares)),
+		Items:               make([]Item, 0, len(expense.Items)),
+		Repeat:              string(expense.Repeat),
+		RecurringScheduleID: optionalUUID(expense.RecurringScheduleID),
+		CommentCount:        expense.CommentCount,
+		MyEffectMinor:       expense.MyEffectMinor,
+		CreatedBy:           persontransport.New(expense.CreatedBy),
+		UpdatedBy:           persontransport.New(expense.UpdatedBy),
+		CreatedAt:           expense.CreatedAt.Format(time.RFC3339),
+		UpdatedAt:           expense.UpdatedAt.Format(time.RFC3339),
+		DeletedAt:           optionalTime(expense.DeletedAt),
+	}
+	if expense.HasReceipt() {
+		url := "/v1/expenses/" + expense.ID.String() + "/receipt"
+		out.ReceiptURL = &url
+	}
+	for _, payer := range expense.Payers {
+		out.Payers = append(out.Payers, Payer{
+			Person:    persontransport.New(payer.Person),
+			PaidMinor: payer.PaidMinor,
+		})
+	}
+	for _, share := range expense.Shares {
+		out.Shares = append(out.Shares, Share{
+			Person:    persontransport.New(share.Person),
+			OwedMinor: share.OwedMinor,
+			Value:     share.Value,
+		})
+	}
+	for _, item := range expense.Items {
+		personIDs := make([]string, 0, len(item.People))
+		for _, person := range item.People {
+			personIDs = append(personIDs, person.ID.String())
+		}
+		out.Items = append(out.Items, Item{
+			ID:          item.ID.String(),
+			Name:        item.Name,
+			AmountMinor: item.AmountMinor,
+			PersonIDs:   personIDs,
+		})
+	}
+
+	return out
+}
+
+// NewExpenses maps a page of expenses onto the Expense shape.
+func NewExpenses(expenses []domainexpense.Expense) []Expense {
+	out := make([]Expense, 0, len(expenses))
+	for _, expense := range expenses {
+		out = append(out, NewExpense(expense))
+	}
+
+	return out
+}
+
+// ToDomain converts a request body into the domain input the expense service
+// validates. It only parses wire values; domain rules stay in internal/domain.
+func (i Input) ToDomain() (domainexpense.Input, error) {
+	groupID, err := parseOptionalUUID(i.GroupID)
+	if err != nil {
+		return domainexpense.Input{}, fmt.Errorf("group_id must be a uuid")
+	}
+	date, err := time.Parse(time.DateOnly, i.Date)
+	if err != nil {
+		return domainexpense.Input{}, fmt.Errorf("date must be a date in YYYY-MM-DD")
+	}
+	repeat, err := domainexpense.ParseRepeat(i.Repeat)
+	if err != nil {
+		return domainexpense.Input{}, err
+	}
+	payers := make([]domainexpense.Payer, 0, len(i.Payers))
+	for _, payer := range i.Payers {
+		personID, parseErr := uuid.Parse(payer.PersonID)
+		if parseErr != nil {
+			return domainexpense.Input{}, fmt.Errorf("payers must name people by uuid")
+		}
+		payers = append(payers, domainexpense.Payer{
+			Person:    domainuser.User{ID: personID},
+			PaidMinor: payer.PaidMinor,
+		})
+	}
+	method, err := domainsplit.ParseMethod(i.Split.Method)
+	if err != nil {
+		return domainexpense.Input{}, err
+	}
+	participants := make([]domainexpense.Participant, 0, len(i.Split.Participants))
+	for _, participant := range i.Split.Participants {
+		personID, parseErr := uuid.Parse(participant.PersonID)
+		if parseErr != nil {
+			return domainexpense.Input{}, fmt.Errorf("split participants must name people by uuid")
+		}
+		participants = append(participants, domainexpense.Participant{
+			PersonID: personID,
+			Value:    participant.Value,
+		})
+	}
+	items := make([]domainexpense.ItemInput, 0, len(i.Split.Items))
+	for _, item := range i.Split.Items {
+		personIDs := make([]uuid.UUID, 0, len(item.PersonIDs))
+		for _, raw := range item.PersonIDs {
+			personID, parseErr := uuid.Parse(raw)
+			if parseErr != nil {
+				return domainexpense.Input{}, fmt.Errorf("split items must name people by uuid")
+			}
+			personIDs = append(personIDs, personID)
+		}
+		items = append(items, domainexpense.ItemInput{
+			Name:        item.Name,
+			AmountMinor: item.AmountMinor,
+			PersonIDs:   personIDs,
+		})
+	}
+
+	return domainexpense.Input{
+		Kind:        domainexpense.KindExpense,
+		GroupID:     groupID,
+		Description: i.Description,
+		Category:    domaincategory.ID(i.Category),
+		Currency:    domainmoney.Currency(i.Currency),
+		TotalMinor:  i.TotalMinor,
+		Date:        date,
+		Notes:       i.Notes,
+		Payers:      payers,
+		Split: domainexpense.SplitInput{
+			Method:       method,
+			Participants: participants,
+			Items:        items,
+			ExtrasMinor:  i.Split.ExtrasMinor,
+		},
+		Repeat: repeat,
+	}, nil
+}
+
+// ExpenseID parses a path expense id.
+func ExpenseID(raw string) (uuid.UUID, error) {
+	id, err := uuid.Parse(raw)
+	if err != nil || id == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("invalid expense id")
+	}
+
+	return id, nil
+}
+
+func optionalUUID(value uuid.UUID) *string {
+	if value == uuid.Nil {
+		return nil
+	}
+	rendered := value.String()
+
+	return &rendered
+}
+
+func optionalTime(value time.Time) *string {
+	if value.IsZero() {
+		return nil
+	}
+	rendered := value.UTC().Format(time.RFC3339)
+
+	return &rendered
+}
+
+func parseOptionalUUID(raw *string) (uuid.UUID, error) {
+	if raw == nil || *raw == "" {
+		return uuid.Nil, nil
+	}
+	value, err := uuid.Parse(*raw)
+	if err != nil {
+		return uuid.Nil, err
+	}
+
+	return value, nil
+}

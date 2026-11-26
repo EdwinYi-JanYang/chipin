@@ -44,6 +44,168 @@ components:
         - created_at
         - last_used_at
       type: object
+    AcceptInviteRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/AcceptInviteRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        claim_person_id:
+          type: string
+      type: object
+    ActivityBody:
+      additionalProperties: false
+      properties:
+        actor:
+          $ref: "#/components/schemas/Person"
+        created_at:
+          type: string
+        expense_id:
+          type:
+            - string
+            - "null"
+        group_id:
+          type:
+            - string
+            - "null"
+        group_name:
+          type: string
+        id:
+          type: string
+        kind:
+          type: string
+        my_effect_minor:
+          format: int64
+          type: integer
+        payload:
+          $ref: "#/components/schemas/ActivityPayloadBody"
+        read:
+          type: boolean
+        via_agent:
+          type: boolean
+      required:
+        - id
+        - kind
+        - actor
+        - via_agent
+        - group_id
+        - group_name
+        - expense_id
+        - payload
+        - my_effect_minor
+        - created_at
+        - read
+      type: object
+    ActivityPayloadBody:
+      additionalProperties: false
+      properties:
+        changed_fields:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+        comment_body:
+          type: string
+        currency:
+          type: string
+        expense_description:
+          type: string
+        subject_person:
+          $ref: "#/components/schemas/Person"
+        total_minor:
+          format: int64
+          type: integer
+      type: object
+    AddFriendRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/AddFriendRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        email:
+          type: string
+        name:
+          type: string
+      required:
+        - name
+      type: object
+    BalancesResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/BalancesResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        converted:
+          $ref: "#/components/schemas/ConvertedTotalBody"
+        friends:
+          items:
+            $ref: "#/components/schemas/FriendBalanceBody"
+          type:
+            - array
+            - "null"
+        groups:
+          items:
+            $ref: "#/components/schemas/GroupBalanceBody"
+          type:
+            - array
+            - "null"
+        totals:
+          items:
+            $ref: "#/components/schemas/CurrencyTotalBody"
+          type:
+            - array
+            - "null"
+      required:
+        - totals
+        - converted
+        - friends
+        - groups
+      type: object
+    CategoryAmountBody:
+      additionalProperties: false
+      properties:
+        amount_minor:
+          format: int64
+          type: integer
+        category:
+          type: string
+      required:
+        - category
+        - amount_minor
+      type: object
+    CategoryBody:
+      additionalProperties: false
+      properties:
+        icon:
+          type: string
+        id:
+          type: string
+        label:
+          type: string
+        section:
+          type: string
+        section_label:
+          type: string
+      required:
+        - id
+        - label
+        - section
+        - section_label
+        - icon
+      type: object
     ClaimViewResponseBody:
       additionalProperties: false
       properties:
@@ -82,6 +244,45 @@ components:
         - claim_expires_at
         - user_code_expires_at
       type: object
+    CommentBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/CommentBody.json
+          format: uri
+          readOnly: true
+          type: string
+        author:
+          $ref: "#/components/schemas/Person"
+        body:
+          type: string
+        created_at:
+          type: string
+        id:
+          type: string
+      required:
+        - id
+        - author
+        - body
+        - created_at
+      type: object
+    CommentRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/CommentRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        body:
+          type: string
+      required:
+        - body
+      type: object
     CompleteClaimRequestBody:
       additionalProperties: false
       properties:
@@ -115,6 +316,29 @@ components:
         - registration_id
         - status
       type: object
+    ConvertedTotalBody:
+      additionalProperties: false
+      properties:
+        currency:
+          type: string
+        i_owe_minor:
+          format: int64
+          type: integer
+        net_minor:
+          format: int64
+          type: integer
+        owed_to_me_minor:
+          format: int64
+          type: integer
+        rates_date:
+          type: string
+      required:
+        - currency
+        - owed_to_me_minor
+        - i_owe_minor
+        - net_minor
+        - rates_date
+      type: object
     CreateAPIKeyResponseBody:
       additionalProperties: false
       properties:
@@ -147,6 +371,82 @@ components:
         - created_at
         - last_used_at
       type: object
+    CreateGroupRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/CreateGroupRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        default_currency:
+          type: string
+        kind:
+          type: string
+        members:
+          items:
+            $ref: "#/components/schemas/MemberRequestBody"
+          type:
+            - array
+            - "null"
+        name:
+          type: string
+      required:
+        - name
+        - default_currency
+      type: object
+    CurrencyTotalBody:
+      additionalProperties: false
+      properties:
+        currency:
+          type: string
+        i_owe_minor:
+          format: int64
+          type: integer
+        net_minor:
+          format: int64
+          type: integer
+        owed_to_me_minor:
+          format: int64
+          type: integer
+      required:
+        - currency
+        - owed_to_me_minor
+        - i_owe_minor
+        - net_minor
+      type: object
+    DebtBody:
+      additionalProperties: false
+      properties:
+        amount_minor:
+          format: int64
+          type: integer
+        currency:
+          type: string
+        from:
+          $ref: "#/components/schemas/Person"
+        to:
+          $ref: "#/components/schemas/Person"
+      required:
+        - from
+        - to
+        - currency
+        - amount_minor
+      type: object
+    DefaultWeightBody:
+      additionalProperties: false
+      properties:
+        person_id:
+          type: string
+        weight:
+          format: int32
+          type: integer
+      required:
+        - person_id
+        - weight
+      type: object
     DeleteAPIKeyOutputBody:
       additionalProperties: false
       properties:
@@ -154,6 +454,17 @@ components:
           description: A URL to the JSON Schema for this object.
           examples:
             - https://example.com/schemas/DeleteAPIKeyOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+      type: object
+    DeleteGroupOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/DeleteGroupOutputBody.json
           format: uri
           readOnly: true
           type: string
@@ -205,6 +516,383 @@ components:
       required:
         - key
       type: object
+    Expense:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Expense.json
+          format: uri
+          readOnly: true
+          type: string
+        category:
+          type: string
+        comment_count:
+          format: int64
+          type: integer
+        created_at:
+          type: string
+        created_by:
+          $ref: "#/components/schemas/Person"
+        currency:
+          type: string
+        date:
+          type: string
+        deleted_at:
+          type:
+            - string
+            - "null"
+        description:
+          type: string
+        extras_minor:
+          format: int64
+          type: integer
+        group_id:
+          type:
+            - string
+            - "null"
+        group_name:
+          type: string
+        id:
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/Item"
+          type:
+            - array
+            - "null"
+        kind:
+          type: string
+        my_effect_minor:
+          format: int64
+          type: integer
+        notes:
+          type: string
+        payers:
+          items:
+            $ref: "#/components/schemas/Payer"
+          type:
+            - array
+            - "null"
+        receipt_url:
+          type:
+            - string
+            - "null"
+        recurring_schedule_id:
+          type:
+            - string
+            - "null"
+        repeat:
+          type: string
+        shares:
+          items:
+            $ref: "#/components/schemas/Share"
+          type:
+            - array
+            - "null"
+        split_method:
+          type: string
+        total_minor:
+          format: int64
+          type: integer
+        updated_at:
+          type: string
+        updated_by:
+          $ref: "#/components/schemas/Person"
+      required:
+        - id
+        - kind
+        - group_id
+        - group_name
+        - description
+        - category
+        - currency
+        - total_minor
+        - date
+        - notes
+        - split_method
+        - extras_minor
+        - payers
+        - shares
+        - items
+        - repeat
+        - recurring_schedule_id
+        - receipt_url
+        - comment_count
+        - my_effect_minor
+        - created_by
+        - updated_by
+        - created_at
+        - updated_at
+        - deleted_at
+      type: object
+    ExpenseHistoryResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ExpenseHistoryResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activities:
+          items:
+            $ref: "#/components/schemas/ActivityBody"
+          type:
+            - array
+            - "null"
+      required:
+        - activities
+      type: object
+    FriendBalanceBody:
+      additionalProperties: false
+      properties:
+        balances:
+          items:
+            $ref: "#/components/schemas/MoneyBody"
+          type:
+            - array
+            - "null"
+        person:
+          $ref: "#/components/schemas/Person"
+      required:
+        - person
+        - balances
+      type: object
+    FriendBalanceResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/FriendBalanceResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        balances:
+          items:
+            $ref: "#/components/schemas/MoneyBody"
+          type:
+            - array
+            - "null"
+        direct:
+          items:
+            $ref: "#/components/schemas/MoneyBody"
+          type:
+            - array
+            - "null"
+        groups:
+          items:
+            $ref: "#/components/schemas/GroupBalanceLineBody"
+          type:
+            - array
+            - "null"
+        person:
+          $ref: "#/components/schemas/Person"
+      required:
+        - person
+        - balances
+        - groups
+        - direct
+      type: object
+    GroupBalanceBody:
+      additionalProperties: false
+      properties:
+        balances:
+          items:
+            $ref: "#/components/schemas/MoneyBody"
+          type:
+            - array
+            - "null"
+        group_id:
+          type: string
+      required:
+        - group_id
+        - balances
+      type: object
+    GroupBalanceLineBody:
+      additionalProperties: false
+      properties:
+        balances:
+          items:
+            $ref: "#/components/schemas/MoneyBody"
+          type:
+            - array
+            - "null"
+        group_id:
+          type: string
+        group_name:
+          type: string
+      required:
+        - group_id
+        - group_name
+        - balances
+      type: object
+    GroupBalancesResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/GroupBalancesResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        debts:
+          items:
+            $ref: "#/components/schemas/DebtBody"
+          type:
+            - array
+            - "null"
+        members:
+          items:
+            $ref: "#/components/schemas/MemberBalancesBody"
+          type:
+            - array
+            - "null"
+        simplified:
+          type: boolean
+      required:
+        - members
+        - debts
+        - simplified
+      type: object
+    GroupBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/GroupBody.json
+          format: uri
+          readOnly: true
+          type: string
+        archived_at:
+          type:
+            - string
+            - "null"
+        created_at:
+          type: string
+        default_currency:
+          type: string
+        id:
+          type: string
+        invite_url:
+          type: string
+        kind:
+          type: string
+        members:
+          items:
+            $ref: "#/components/schemas/GroupMemberBody"
+          type:
+            - array
+            - "null"
+        name:
+          type: string
+        simplify_debts:
+          type: boolean
+      required:
+        - id
+        - name
+        - kind
+        - default_currency
+        - simplify_debts
+        - archived_at
+        - created_at
+        - members
+        - invite_url
+      type: object
+    GroupMemberBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/GroupMemberBody.json
+          format: uri
+          readOnly: true
+          type: string
+        avatar_url:
+          type: string
+        default_weight:
+          format: int32
+          type:
+            - integer
+            - "null"
+        email:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        is_placeholder:
+          type: boolean
+        name:
+          type: string
+      required:
+        - default_weight
+        - id
+        - name
+        - email
+        - avatar_url
+        - is_placeholder
+      type: object
+    GroupTotalBody:
+      additionalProperties: false
+      properties:
+        currency:
+          type: string
+        members:
+          items:
+            $ref: "#/components/schemas/GroupTotalsMemberBody"
+          type:
+            - array
+            - "null"
+        spent_minor:
+          format: int64
+          type: integer
+      required:
+        - currency
+        - spent_minor
+        - members
+      type: object
+    GroupTotalsMemberBody:
+      additionalProperties: false
+      properties:
+        paid_minor:
+          format: int64
+          type: integer
+        person:
+          $ref: "#/components/schemas/Person"
+        share_minor:
+          format: int64
+          type: integer
+      required:
+        - person
+        - paid_minor
+        - share_minor
+      type: object
+    GroupTotalsResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/GroupTotalsResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        totals:
+          items:
+            $ref: "#/components/schemas/GroupTotalBody"
+          type:
+            - array
+            - "null"
+      required:
+        - totals
+      type: object
     HealthzBody:
       additionalProperties: false
       properties:
@@ -219,6 +907,155 @@ components:
           type: string
       required:
         - status
+      type: object
+    Input:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Input.json
+          format: uri
+          readOnly: true
+          type: string
+        category:
+          type: string
+        currency:
+          type: string
+        date:
+          type: string
+        description:
+          type: string
+        group_id:
+          type: string
+        notes:
+          type: string
+        payers:
+          items:
+            $ref: "#/components/schemas/PayerInput"
+          type:
+            - array
+            - "null"
+        repeat:
+          type: string
+        split:
+          $ref: "#/components/schemas/SplitInput"
+        total_minor:
+          format: int64
+          type: integer
+      required:
+        - description
+        - currency
+        - total_minor
+        - date
+        - payers
+        - split
+      type: object
+    InsightsResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/InsightsResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        approximate:
+          type: boolean
+        by_category:
+          items:
+            $ref: "#/components/schemas/CategoryAmountBody"
+          type:
+            - array
+            - "null"
+        by_month:
+          items:
+            $ref: "#/components/schemas/MonthAmountBody"
+          type:
+            - array
+            - "null"
+        currency:
+          type: string
+        my_share_minor:
+          format: int64
+          type: integer
+        paid_minor:
+          format: int64
+          type: integer
+        top_expenses:
+          items:
+            $ref: "#/components/schemas/Expense"
+          type:
+            - array
+            - "null"
+      required:
+        - currency
+        - approximate
+        - my_share_minor
+        - paid_minor
+        - by_category
+        - by_month
+        - top_expenses
+      type: object
+    InviteGroupBody:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        member_count:
+          format: int64
+          type: integer
+        name:
+          type: string
+      required:
+        - id
+        - name
+        - kind
+        - member_count
+      type: object
+    Item:
+      additionalProperties: false
+      properties:
+        amount_minor:
+          format: int64
+          type: integer
+        id:
+          type: string
+        name:
+          type: string
+        person_ids:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - id
+        - name
+        - amount_minor
+        - person_ids
+      type: object
+    ItemInput:
+      additionalProperties: false
+      properties:
+        amount_minor:
+          format: int64
+          type: integer
+        name:
+          type: string
+        person_ids:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
+      required:
+        - name
+        - amount_minor
+        - person_ids
       type: object
     ListAPIKeysResponseBody:
       additionalProperties: false
@@ -239,6 +1076,168 @@ components:
       required:
         - api_keys
       type: object
+    ListActivitiesResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListActivitiesResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activities:
+          items:
+            $ref: "#/components/schemas/ActivityBody"
+          type:
+            - array
+            - "null"
+        next_cursor:
+          type:
+            - string
+            - "null"
+      required:
+        - activities
+        - next_cursor
+      type: object
+    ListCategoriesResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListCategoriesResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        categories:
+          items:
+            $ref: "#/components/schemas/CategoryBody"
+          type:
+            - array
+            - "null"
+      required:
+        - categories
+      type: object
+    ListCommentsResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListCommentsResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        comments:
+          items:
+            $ref: "#/components/schemas/CommentBody"
+          type:
+            - array
+            - "null"
+      required:
+        - comments
+      type: object
+    ListExpensesResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListExpensesResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        expenses:
+          items:
+            $ref: "#/components/schemas/Expense"
+          type:
+            - array
+            - "null"
+        next_cursor:
+          type:
+            - string
+            - "null"
+      required:
+        - expenses
+        - next_cursor
+      type: object
+    ListFriendsResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListFriendsResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        friends:
+          items:
+            $ref: "#/components/schemas/Person"
+          type:
+            - array
+            - "null"
+      required:
+        - friends
+      type: object
+    ListGroupsResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListGroupsResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        groups:
+          items:
+            $ref: "#/components/schemas/GroupBody"
+          type:
+            - array
+            - "null"
+      required:
+        - groups
+      type: object
+    ListPeopleResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListPeopleResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        people:
+          items:
+            $ref: "#/components/schemas/Person"
+          type:
+            - array
+            - "null"
+      required:
+        - people
+      type: object
+    ListSchedulesResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListSchedulesResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        schedules:
+          items:
+            $ref: "#/components/schemas/ScheduleBody"
+          type:
+            - array
+            - "null"
+      required:
+        - schedules
+      type: object
     LogoutResponseBody:
       additionalProperties: false
       properties:
@@ -253,6 +1252,34 @@ components:
           type: string
       required:
         - status
+      type: object
+    MarkReadOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MarkReadOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+      type: object
+    MarkReadRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MarkReadRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        activity_ids:
+          items:
+            type: string
+          type:
+            - array
+            - "null"
       type: object
     MeResponseBody:
       additionalProperties: false
@@ -286,6 +1313,399 @@ components:
         - is_placeholder
         - default_currency
       type: object
+    MemberBalancesBody:
+      additionalProperties: false
+      properties:
+        balances:
+          items:
+            $ref: "#/components/schemas/MoneyBody"
+          type:
+            - array
+            - "null"
+        person:
+          $ref: "#/components/schemas/Person"
+      required:
+        - person
+        - balances
+      type: object
+    MemberRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MemberRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        email:
+          type: string
+        name:
+          type: string
+        person_id:
+          type: string
+      type: object
+    MoneyBody:
+      additionalProperties: false
+      properties:
+        amount_minor:
+          format: int64
+          type: integer
+        currency:
+          type: string
+      required:
+        - currency
+        - amount_minor
+      type: object
+    MonthAmountBody:
+      additionalProperties: false
+      properties:
+        month:
+          type: string
+        my_share_minor:
+          format: int64
+          type: integer
+        paid_minor:
+          format: int64
+          type: integer
+      required:
+        - month
+        - my_share_minor
+        - paid_minor
+      type: object
+    ParticipantInput:
+      additionalProperties: false
+      properties:
+        person_id:
+          type: string
+        value:
+          type: string
+      required:
+        - person_id
+      type: object
+    Payer:
+      additionalProperties: false
+      properties:
+        paid_minor:
+          format: int64
+          type: integer
+        person:
+          $ref: "#/components/schemas/Person"
+      required:
+        - person
+        - paid_minor
+      type: object
+    PayerInput:
+      additionalProperties: false
+      properties:
+        paid_minor:
+          format: int64
+          type: integer
+        person_id:
+          type: string
+      required:
+        - person_id
+        - paid_minor
+      type: object
+    PaymentBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/PaymentBody.json
+          format: uri
+          readOnly: true
+          type: string
+        amount_minor:
+          format: int64
+          type: integer
+        currency:
+          type: string
+        date:
+          type: string
+        from_person_id:
+          type: string
+        group_id:
+          type: string
+        notes:
+          type: string
+        to_person_id:
+          type: string
+      required:
+        - from_person_id
+        - to_person_id
+        - currency
+        - amount_minor
+        - date
+      type: object
+    Person:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Person.json
+          format: uri
+          readOnly: true
+          type: string
+        avatar_url:
+          type: string
+        email:
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        is_placeholder:
+          type: boolean
+        name:
+          type: string
+      required:
+        - id
+        - name
+        - email
+        - avatar_url
+        - is_placeholder
+      type: object
+    PreviewExpenseResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/PreviewExpenseResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        shares:
+          items:
+            $ref: "#/components/schemas/PreviewShareBody"
+          type:
+            - array
+            - "null"
+      required:
+        - shares
+      type: object
+    PreviewInviteResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/PreviewInviteResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        claimable:
+          items:
+            $ref: "#/components/schemas/Person"
+          type:
+            - array
+            - "null"
+        group:
+          $ref: "#/components/schemas/InviteGroupBody"
+      required:
+        - group
+        - claimable
+      type: object
+    PreviewShareBody:
+      additionalProperties: false
+      properties:
+        owed_minor:
+          format: int64
+          type: integer
+        person_id:
+          type: string
+      required:
+        - person_id
+        - owed_minor
+      type: object
+    RatesResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/RatesResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        base:
+          type: string
+        date:
+          type: string
+        rates:
+          additionalProperties:
+            type: string
+          type: object
+      required:
+        - base
+        - date
+        - rates
+      type: object
+    RemoveFriendOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/RemoveFriendOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+      type: object
+    RemoveMemberOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/RemoveMemberOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+      type: object
+    RotateInviteResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/RotateInviteResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        invite_url:
+          type: string
+      required:
+        - invite_url
+      type: object
+    ScheduleBody:
+      additionalProperties: false
+      properties:
+        frequency:
+          type: string
+        id:
+          type: string
+        next_date:
+          type: string
+        template:
+          $ref: "#/components/schemas/Expense"
+      required:
+        - id
+        - frequency
+        - next_date
+        - template
+      type: object
+    SendReminderOutputBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/SendReminderOutputBody.json
+          format: uri
+          readOnly: true
+          type: string
+      type: object
+    SendReminderRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/SendReminderRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        group_id:
+          type: string
+        person_id:
+          type: string
+      required:
+        - person_id
+      type: object
+    SettleUpResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/SettleUpResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        suggestions:
+          items:
+            $ref: "#/components/schemas/SuggestionBody"
+          type:
+            - array
+            - "null"
+      required:
+        - suggestions
+      type: object
+    Share:
+      additionalProperties: false
+      properties:
+        owed_minor:
+          format: int64
+          type: integer
+        person:
+          $ref: "#/components/schemas/Person"
+        value:
+          type: string
+      required:
+        - person
+        - owed_minor
+        - value
+      type: object
+    SplitInput:
+      additionalProperties: false
+      properties:
+        extras_minor:
+          format: int64
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/ItemInput"
+          type:
+            - array
+            - "null"
+        method:
+          type: string
+        participants:
+          items:
+            $ref: "#/components/schemas/ParticipantInput"
+          type:
+            - array
+            - "null"
+      required:
+        - method
+      type: object
+    SuggestionBody:
+      additionalProperties: false
+      properties:
+        amount_minor:
+          format: int64
+          type: integer
+        currency:
+          type: string
+        from:
+          $ref: "#/components/schemas/Person"
+        group_id:
+          type:
+            - string
+            - "null"
+        to:
+          $ref: "#/components/schemas/Person"
+      required:
+        - from
+        - to
+        - currency
+        - amount_minor
+        - group_id
+      type: object
     TestSessionRequestBody:
       additionalProperties: false
       properties:
@@ -314,6 +1734,45 @@ components:
         - name
         - session_token
       type: object
+    UnreadCountResponseBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/UnreadCountResponseBody.json
+          format: uri
+          readOnly: true
+          type: string
+        count:
+          format: int64
+          type: integer
+      required:
+        - count
+      type: object
+    UpdateGroupRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/UpdateGroupRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        default_currency:
+          type: string
+        default_weights:
+          items:
+            $ref: "#/components/schemas/DefaultWeightBody"
+          type: array
+        kind:
+          type: string
+        name:
+          type: string
+        simplify_debts:
+          type: boolean
+      type: object
     UpdateMeRequestBody:
       additionalProperties: false
       properties:
@@ -325,6 +1784,21 @@ components:
           readOnly: true
           type: string
         default_currency:
+          type: string
+        name:
+          type: string
+      type: object
+    UpdatePersonRequestBody:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/UpdatePersonRequestBody.json
+          format: uri
+          readOnly: true
+          type: string
+        email:
           type: string
         name:
           type: string
@@ -356,6 +1830,146 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Get healthz
+  /v1/activity:
+    get:
+      operationId: get-v1-activity
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: group_id
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: cursor
+          schema:
+            type: string
+        - example: "25"
+          explode: false
+          in: query
+          name: limit
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    activities:
+                      - actor:
+                          avatar_url: ""
+                          email: alex@example.com
+                          id: 019d37b7-0001-7aaa-8aaa-000000000001
+                          is_placeholder: false
+                          name: Alex Rivera
+                        created_at: "2026-03-30T10:00:00Z"
+                        expense_id: 019d37b7-0003-7aaa-8aaa-000000000040
+                        group_id: 019d37b7-0001-7aaa-8aaa-000000000020
+                        group_name: Lisbon trip
+                        id: 019d37b7-0002-7aaa-8aaa-000000000030
+                        kind: expense_created
+                        my_effect_minor: 4210
+                        payload:
+                          currency: EUR
+                          expense_description: Dinner at Lupa
+                          total_minor: 8420
+                        read: false
+                        via_agent: false
+                    next_cursor: null
+              schema:
+                $ref: "#/components/schemas/ListActivitiesResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 activity
+  /v1/activity/read:
+    post:
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              default:
+                summary: Example request
+                value:
+                  activity_ids:
+                    - 019d37b7-0002-7aaa-8aaa-000000000030
+            schema:
+              $ref: "#/components/schemas/MarkReadRequestBody"
+        required: true
+      responses:
+        "204":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MarkReadOutputBody"
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+  /v1/activity/unread-count:
+    get:
+      operationId: get-v1-activity-unread-count
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    count: 3
+              schema:
+                $ref: "#/components/schemas/UnreadCountResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 activity unread count
   /v1/agent/claims/{claimAttemptToken}:
     get:
       operationId: get-v1-agent-claims-by-claim-attempt-token
@@ -678,6 +2292,1671 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Post v1 auth logout
+  /v1/balances:
+    get:
+      operationId: get-v1-balances
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    converted:
+                      currency: USD
+                      i_owe_minor: 0
+                      net_minor: 4210
+                      owed_to_me_minor: 4210
+                      rates_date: "2026-11-19"
+                    friends:
+                      - balances:
+                          - amount_minor: 4210
+                            currency: USD
+                        person:
+                          avatar_url: ""
+                          email: sam@example.com
+                          id: 019d37b7-0001-7aaa-8aaa-000000000001
+                          is_placeholder: false
+                          name: Sam Chen
+                    groups:
+                      - balances:
+                          - amount_minor: 4210
+                            currency: USD
+                        group_id: 019d37b7-0001-7aaa-8aaa-000000000001
+                    totals:
+                      - currency: USD
+                        i_owe_minor: 0
+                        net_minor: 4210
+                        owed_to_me_minor: 4210
+              schema:
+                $ref: "#/components/schemas/BalancesResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 balances
+  /v1/categories:
+    get:
+      operationId: get-v1-categories
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    categories:
+                      - icon: utensils
+                        id: dining
+                        label: Dining
+                        section: food
+                        section_label: Food & drink
+                      - icon: shopping-basket
+                        id: groceries
+                        label: Groceries
+                        section: food
+                        section_label: Food & drink
+              schema:
+                $ref: "#/components/schemas/ListCategoriesResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 categories
+  /v1/expenses:
+    get:
+      operationId: get-v1-expenses
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000002
+          explode: false
+          in: query
+          name: group_id
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: person_id
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: q
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: category
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: kind
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: date_from
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: date_to
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: include_deleted
+          schema:
+            type: boolean
+        - explode: false
+          in: query
+          name: cursor
+          schema:
+            type: string
+        - example: "50"
+          explode: false
+          in: query
+          name: limit
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    expenses: []
+                    next_cursor: null
+              schema:
+                $ref: "#/components/schemas/ListExpensesResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 expenses
+    post:
+      operationId: post-v1-expenses
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Input"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 expenses
+  /v1/expenses/preview:
+    post:
+      operationId: post-v1-expenses-preview
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Input"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PreviewExpenseResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 expenses preview
+  /v1/expenses/{expenseId}:
+    delete:
+      operationId: delete-v1-expenses-by-expense-id
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete v1 expenses by expense ID
+    get:
+      operationId: get-v1-expenses-by-expense-id
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 expenses by expense ID
+    put:
+      operationId: put-v1-expenses-by-expense-id
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Input"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Put v1 expenses by expense ID
+  /v1/expenses/{expenseId}/comments:
+    get:
+      operationId: get-v1-expenses-by-expense-id-comments
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCommentsResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 expenses by expense ID comments
+    post:
+      operationId: post-v1-expenses-by-expense-id-comments
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CommentRequestBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentBody"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 expenses by expense ID comments
+  /v1/expenses/{expenseId}/comments/{commentId}:
+    delete:
+      operationId: delete-v1-expenses-by-expense-id-comments-by-comment-id
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+        - in: path
+          name: commentId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete v1 expenses by expense ID comments by comment ID
+  /v1/expenses/{expenseId}/history:
+    get:
+      operationId: get-v1-expenses-by-expense-id-history
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0003-7aaa-8aaa-000000000040
+          in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    activities:
+                      - actor:
+                          avatar_url: ""
+                          email: alex@example.com
+                          id: 019d37b7-0001-7aaa-8aaa-000000000001
+                          is_placeholder: false
+                          name: Alex Rivera
+                        created_at: "2026-03-30T10:00:00Z"
+                        expense_id: 019d37b7-0003-7aaa-8aaa-000000000040
+                        group_id: 019d37b7-0001-7aaa-8aaa-000000000020
+                        group_name: Lisbon trip
+                        id: 019d37b7-0002-7aaa-8aaa-000000000030
+                        kind: expense_created
+                        my_effect_minor: 4210
+                        payload:
+                          currency: EUR
+                          expense_description: Dinner at Lupa
+                          total_minor: 8420
+                        read: false
+                        via_agent: false
+              schema:
+                $ref: "#/components/schemas/ExpenseHistoryResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 expenses by expense ID history
+  /v1/expenses/{expenseId}/receipt:
+    delete:
+      operationId: delete-v1-expenses-by-expense-id-receipt
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete v1 expenses by expense ID receipt
+    get:
+      operationId: get-v1-expenses-by-expense-id-receipt
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 expenses by expense ID receipt
+    put:
+      operationId: put-v1-expenses-by-expense-id-receipt
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            encoding:
+              file:
+                contentType: application/octet-stream
+            schema:
+              properties:
+                file:
+                  contentEncoding: binary
+                  contentMediaType: application/octet-stream
+                  format: binary
+                  type: string
+              type: object
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Put v1 expenses by expense ID receipt
+  /v1/expenses/{expenseId}/restore:
+    post:
+      operationId: post-v1-expenses-by-expense-id-restore
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 expenses by expense ID restore
+  /v1/friends:
+    get:
+      operationId: get-v1-friends
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    friends:
+                      - avatar_url: ""
+                        email: sam@example.com
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: false
+                        name: Sam Chen
+              schema:
+                $ref: "#/components/schemas/ListFriendsResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 friends
+    post:
+      operationId: post-v1-friends
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              default:
+                summary: Example request
+                value:
+                  email: sam@example.com
+                  name: Sam Chen
+            schema:
+              $ref: "#/components/schemas/AddFriendRequestBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    avatar_url: ""
+                    email: sam@example.com
+                    id: 019d37b7-0001-7aaa-8aaa-000000000001
+                    is_placeholder: false
+                    name: Sam Chen
+              schema:
+                $ref: "#/components/schemas/Person"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 friends
+  /v1/friends/{personId}:
+    delete:
+      operationId: delete-v1-friends-by-person-id
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: personId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value: {}
+              schema:
+                $ref: "#/components/schemas/RemoveFriendOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete v1 friends by person ID
+  /v1/friends/{personId}/balance:
+    get:
+      operationId: get-v1-friends-by-person-id-balance
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: personId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    balances:
+                      - amount_minor: 4210
+                        currency: USD
+                    direct:
+                      - amount_minor: 4210
+                        currency: USD
+                    groups:
+                      - balances:
+                          - amount_minor: 4210
+                            currency: USD
+                        group_id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        group_name: Lisbon trip
+                    person:
+                      avatar_url: ""
+                      email: sam@example.com
+                      id: 019d37b7-0001-7aaa-8aaa-000000000001
+                      is_placeholder: false
+                      name: Sam Chen
+              schema:
+                $ref: "#/components/schemas/FriendBalanceResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 friends by person ID balance
+  /v1/fx/rates:
+    get:
+      operationId: get-v1-fx-rates
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: USD
+          explode: false
+          in: query
+          name: base
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    base: USD
+                    date: "2026-11-19"
+                    rates:
+                      EUR: "0.9213"
+                      GBP: "0.7921"
+              schema:
+                $ref: "#/components/schemas/RatesResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 fx rates
+  /v1/groups:
+    get:
+      operationId: get-v1-groups
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: include_archived
+          schema:
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    groups:
+                      - archived_at: null
+                        created_at: "2026-03-30T10:00:00Z"
+                        default_currency: EUR
+                        id: 019d37b7-0001-7aaa-8aaa-000000000020
+                        invite_url: https://chipin.example.test/join/example-token
+                        kind: trip
+                        members:
+                          - avatar_url: ""
+                            default_weight: null
+                            email: alex@example.com
+                            id: 019d37b7-0001-7aaa-8aaa-000000000001
+                            is_placeholder: false
+                            name: Alex Rivera
+                        name: Lisbon trip
+                        simplify_debts: true
+              schema:
+                $ref: "#/components/schemas/ListGroupsResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 groups
+    post:
+      operationId: post-v1-groups
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              default:
+                summary: Example request
+                value:
+                  default_currency: EUR
+                  kind: trip
+                  members:
+                    - email: sam@example.com
+                      name: Sam Chen
+                  name: Lisbon trip
+            schema:
+              $ref: "#/components/schemas/CreateGroupRequestBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    archived_at: null
+                    created_at: "2026-03-30T10:00:00Z"
+                    default_currency: EUR
+                    id: 019d37b7-0001-7aaa-8aaa-000000000020
+                    invite_url: https://chipin.example.test/join/example-token
+                    kind: trip
+                    members:
+                      - avatar_url: ""
+                        default_weight: null
+                        email: alex@example.com
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: false
+                        name: Alex Rivera
+                    name: Lisbon trip
+                    simplify_debts: true
+              schema:
+                $ref: "#/components/schemas/GroupBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 groups
+  /v1/groups/{groupId}:
+    delete:
+      operationId: delete-v1-groups-by-group-id
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value: {}
+              schema:
+                $ref: "#/components/schemas/DeleteGroupOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete v1 groups by group ID
+    get:
+      operationId: get-v1-groups-by-group-id
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    archived_at: null
+                    created_at: "2026-03-30T10:00:00Z"
+                    default_currency: EUR
+                    id: 019d37b7-0001-7aaa-8aaa-000000000020
+                    invite_url: https://chipin.example.test/join/example-token
+                    kind: trip
+                    members:
+                      - avatar_url: ""
+                        default_weight: null
+                        email: alex@example.com
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: false
+                        name: Alex Rivera
+                    name: Lisbon trip
+                    simplify_debts: true
+              schema:
+                $ref: "#/components/schemas/GroupBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 groups by group ID
+    patch:
+      operationId: patch-v1-groups-by-group-id
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              default:
+                summary: Example request
+                value:
+                  name: Lisbon 2027
+                  simplify_debts: false
+            schema:
+              $ref: "#/components/schemas/UpdateGroupRequestBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    archived_at: null
+                    created_at: "2026-03-30T10:00:00Z"
+                    default_currency: EUR
+                    id: 019d37b7-0001-7aaa-8aaa-000000000020
+                    invite_url: https://chipin.example.test/join/example-token
+                    kind: trip
+                    members:
+                      - avatar_url: ""
+                        default_weight: null
+                        email: alex@example.com
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: false
+                        name: Alex Rivera
+                    name: Lisbon trip
+                    simplify_debts: true
+              schema:
+                $ref: "#/components/schemas/GroupBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Patch v1 groups by group ID
+  /v1/groups/{groupId}/archive:
+    post:
+      operationId: post-v1-groups-by-group-id-archive
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    archived_at: null
+                    created_at: "2026-03-30T10:00:00Z"
+                    default_currency: EUR
+                    id: 019d37b7-0001-7aaa-8aaa-000000000020
+                    invite_url: https://chipin.example.test/join/example-token
+                    kind: trip
+                    members:
+                      - avatar_url: ""
+                        default_weight: null
+                        email: alex@example.com
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: false
+                        name: Alex Rivera
+                    name: Lisbon trip
+                    simplify_debts: true
+              schema:
+                $ref: "#/components/schemas/GroupBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 groups by group ID archive
+  /v1/groups/{groupId}/balances:
+    get:
+      operationId: get-v1-groups-by-group-id-balances
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    debts:
+                      - amount_minor: 4210
+                        currency: USD
+                        from:
+                          avatar_url: ""
+                          email: sam@example.com
+                          id: 019d37b7-0001-7aaa-8aaa-000000000001
+                          is_placeholder: false
+                          name: Sam Chen
+                        to:
+                          avatar_url: ""
+                          email: sam@example.com
+                          id: 019d37b7-0001-7aaa-8aaa-000000000001
+                          is_placeholder: false
+                          name: Sam Chen
+                    members:
+                      - balances:
+                          - amount_minor: 4210
+                            currency: USD
+                        person:
+                          avatar_url: ""
+                          email: sam@example.com
+                          id: 019d37b7-0001-7aaa-8aaa-000000000001
+                          is_placeholder: false
+                          name: Sam Chen
+                    simplified: true
+              schema:
+                $ref: "#/components/schemas/GroupBalancesResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 groups by group ID balances
+  /v1/groups/{groupId}/invite/rotate:
+    post:
+      operationId: post-v1-groups-by-group-id-invite-rotate
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    invite_url: https://chipin.example.test/join/rotated-token
+              schema:
+                $ref: "#/components/schemas/RotateInviteResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 groups by group ID invite rotate
+  /v1/groups/{groupId}/members:
+    post:
+      operationId: post-v1-groups-by-group-id-members
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              default:
+                summary: Example request
+                value:
+                  email: sam@example.com
+                  name: Sam Chen
+            schema:
+              $ref: "#/components/schemas/MemberRequestBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    avatar_url: ""
+                    default_weight: null
+                    email: sam@example.com
+                    id: 019d37b7-0001-7aaa-8aaa-000000000001
+                    is_placeholder: false
+                    name: Sam Chen
+              schema:
+                $ref: "#/components/schemas/GroupMemberBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 groups by group ID members
+  /v1/groups/{groupId}/members/{personId}:
+    delete:
+      operationId: delete-v1-groups-by-group-id-members-by-person-id
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: personId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value: {}
+              schema:
+                $ref: "#/components/schemas/RemoveMemberOutputBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete v1 groups by group ID members by person ID
+  /v1/groups/{groupId}/totals:
+    get:
+      operationId: get-v1-groups-by-group-id-totals
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+        - example: "2025-12-01"
+          explode: false
+          in: query
+          name: date_from
+          schema:
+            type: string
+        - example: "2026-11-19"
+          explode: false
+          in: query
+          name: date_to
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    totals:
+                      - currency: USD
+                        members:
+                          - paid_minor: 8420
+                            person:
+                              avatar_url: ""
+                              email: sam@example.com
+                              id: 019d37b7-0001-7aaa-8aaa-000000000001
+                              is_placeholder: false
+                              name: Sam Chen
+                            share_minor: 4210
+                        spent_minor: 8420
+              schema:
+                $ref: "#/components/schemas/GroupTotalsResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 groups by group ID totals
+  /v1/groups/{groupId}/unarchive:
+    post:
+      operationId: post-v1-groups-by-group-id-unarchive
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: groupId
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    archived_at: null
+                    created_at: "2026-03-30T10:00:00Z"
+                    default_currency: EUR
+                    id: 019d37b7-0001-7aaa-8aaa-000000000020
+                    invite_url: https://chipin.example.test/join/example-token
+                    kind: trip
+                    members:
+                      - avatar_url: ""
+                        default_weight: null
+                        email: alex@example.com
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: false
+                        name: Alex Rivera
+                    name: Lisbon trip
+                    simplify_debts: true
+              schema:
+                $ref: "#/components/schemas/GroupBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 groups by group ID unarchive
+  /v1/insights:
+    get:
+      operationId: get-v1-insights
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: group_id
+          schema:
+            type: string
+        - example: "2025-12-01"
+          explode: false
+          in: query
+          name: date_from
+          schema:
+            type: string
+        - example: "2026-11-19"
+          explode: false
+          in: query
+          name: date_to
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    approximate: true
+                    by_category:
+                      - amount_minor: 4210
+                        category: dining
+                    by_month:
+                      - month: 2026-11
+                        my_share_minor: 4210
+                        paid_minor: 8420
+                    currency: USD
+                    my_share_minor: 4210
+                    paid_minor: 8420
+                    top_expenses: []
+              schema:
+                $ref: "#/components/schemas/InsightsResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 insights
+  /v1/invites/{token}:
+    get:
+      operationId: get-v1-invites-by-token
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: example-token
+          in: path
+          name: token
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    claimable:
+                      - avatar_url: ""
+                        email: null
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: true
+                        name: Grandma
+                    group:
+                      id: 019d37b7-0001-7aaa-8aaa-000000000020
+                      kind: trip
+                      member_count: 3
+                      name: Lisbon trip
+              schema:
+                $ref: "#/components/schemas/PreviewInviteResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 invites by token
+  /v1/invites/{token}/accept:
+    post:
+      operationId: post-v1-invites-by-token-accept
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: example-token
+          in: path
+          name: token
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              default:
+                summary: Example request
+                value:
+                  claim_person_id: 019d37b7-0001-7aaa-8aaa-000000000001
+            schema:
+              $ref: "#/components/schemas/AcceptInviteRequestBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    archived_at: null
+                    created_at: "2026-03-30T10:00:00Z"
+                    default_currency: EUR
+                    id: 019d37b7-0001-7aaa-8aaa-000000000020
+                    invite_url: https://chipin.example.test/join/example-token
+                    kind: trip
+                    members:
+                      - avatar_url: ""
+                        default_weight: null
+                        email: alex@example.com
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: false
+                        name: Alex Rivera
+                    name: Lisbon trip
+                    simplify_debts: true
+              schema:
+                $ref: "#/components/schemas/GroupBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 invites by token accept
   /v1/me:
     get:
       operationId: get-v1-me
@@ -765,3 +4044,319 @@ paths:
                 $ref: "#/components/schemas/ErrorModel"
           description: Error
       summary: Patch v1 me
+  /v1/payments:
+    post:
+      operationId: post-v1-payments
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentBody"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+          description: Created
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Post v1 payments
+  /v1/payments/{expenseId}:
+    put:
+      operationId: put-v1-payments-by-expense-id
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: expenseId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Expense"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Put v1 payments by expense ID
+  /v1/people:
+    get:
+      operationId: get-v1-people
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: q
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    people:
+                      - avatar_url: ""
+                        email: sam@example.com
+                        id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        is_placeholder: false
+                        name: Sam Chen
+              schema:
+                $ref: "#/components/schemas/ListPeopleResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 people
+  /v1/people/{personId}:
+    patch:
+      operationId: patch-v1-people-by-person-id
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - example: 019d37b7-0001-7aaa-8aaa-000000000001
+          in: path
+          name: personId
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              default:
+                summary: Example request
+                value:
+                  email: grandma@example.com
+                  name: Grandma Chen
+            schema:
+              $ref: "#/components/schemas/UpdatePersonRequestBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    avatar_url: ""
+                    email: grandma@example.com
+                    id: 019d37b7-0001-7aaa-8aaa-000000000001
+                    is_placeholder: true
+                    name: Grandma Chen
+              schema:
+                $ref: "#/components/schemas/Person"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Patch v1 people by person ID
+  /v1/recurring:
+    get:
+      operationId: get-v1-recurring
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListSchedulesResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 recurring
+  /v1/recurring/{scheduleId}:
+    delete:
+      operationId: delete-v1-recurring-by-schedule-id
+      parameters:
+        - in: header
+          name: Authorization
+          schema:
+            type: string
+        - in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - in: path
+          name: scheduleId
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Delete v1 recurring by schedule ID
+  /v1/reminders:
+    post:
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              default:
+                summary: Example request
+                value:
+                  group_id: 019d37b7-0001-7aaa-8aaa-000000000020
+                  person_id: 019d37b7-0001-7aaa-8aaa-000000000001
+            schema:
+              $ref: "#/components/schemas/SendReminderRequestBody"
+        required: true
+      responses:
+        "204":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SendReminderOutputBody"
+          description: No Content
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+  /v1/settle-up:
+    get:
+      operationId: get-v1-settle-up
+      parameters:
+        - example: Bearer chs_session_example
+          in: header
+          name: Authorization
+          schema:
+            type: string
+        - example: cik_live_example
+          in: header
+          name: X-API-Key
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: group_id
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: person_id
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                default:
+                  summary: Example response
+                  value:
+                    suggestions:
+                      - amount_minor: 4210
+                        currency: USD
+                        from:
+                          avatar_url: ""
+                          email: sam@example.com
+                          id: 019d37b7-0001-7aaa-8aaa-000000000001
+                          is_placeholder: false
+                          name: Sam Chen
+                        group_id: 019d37b7-0001-7aaa-8aaa-000000000001
+                        to:
+                          avatar_url: ""
+                          email: sam@example.com
+                          id: 019d37b7-0001-7aaa-8aaa-000000000001
+                          is_placeholder: false
+                          name: Sam Chen
+              schema:
+                $ref: "#/components/schemas/SettleUpResponseBody"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ErrorModel"
+          description: Error
+      summary: Get v1 settle up

@@ -1,0 +1,496 @@
+package group
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
+	"github.com/pl3lee/chipin/api/internal/domain/money"
+	domainperson "github.com/pl3lee/chipin/api/internal/domain/person"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+)
+
+type GroupServiceImpl struct {
+	groupRepository  GroupRepository
+	personRepository PersonRepository
+	balanceChecker   BalanceChecker
+	now              func() time.Time
+	newID            func() (uuid.UUID, error)
+}
+
+func NewGroupService(
+	groupRepository GroupRepository,
+	personRepository PersonRepository,
+	balanceChecker BalanceChecker,
+) *GroupServiceImpl {
+	return &GroupServiceImpl{
+		groupRepository:  groupRepository,
+		personRepository: personRepository,
+		balanceChecker:   balanceChecker,
+		now:              func() time.Time { return time.Now().UTC() },
+		newID:            uuid.NewV7,
+	}
+}
+
+// CreateGroup validates the group, resolves new members to placeholders and
+// inserts the group with every pair of members befriended.
+func (s *GroupServiceImpl) CreateGroup(ctx context.Context, input CreateGroupInput) (CreateGroupOutput, error) {
+	name, err := domaingroup.NormalizeName(input.Name)
+	if err != nil {
+		return CreateGroupOutput{}, err
+	}
+	kind, err := domaingroup.ParseKind(input.Kind)
+	if err != nil {
+		return CreateGroupOutput{}, err
+	}
+	currency, err := money.ParseCurrency(input.DefaultCurrency)
+	if err != nil {
+		return CreateGroupOutput{}, fmt.Errorf("validate default currency: %w", domaingroup.ErrInvalidCurrency)
+	}
+
+	members := make([]domaingroup.Member, 0, len(input.Members)+1)
+	seen := make(map[uuid.UUID]struct{}, len(input.Members)+1)
+	addMember := func(person domainuser.User) {
+		if _, exists := seen[person.ID]; exists {
+			return
+		}
+		seen[person.ID] = struct{}{}
+		members = append(members, domaingroup.Member{User: person})
+	}
+
+	addMember(input.User)
+	for _, spec := range input.Members {
+		person, resolveErr := s.resolvePerson(ctx, input.User.ID, spec)
+		if resolveErr != nil {
+			return CreateGroupOutput{}, resolveErr
+		}
+		addMember(person)
+	}
+
+	groupID, err := s.newID()
+	if err != nil {
+		return CreateGroupOutput{}, fmt.Errorf("new group id: %w", err)
+	}
+	inviteToken, err := domaingroup.NewInviteToken()
+	if err != nil {
+		return CreateGroupOutput{}, err
+	}
+	now := s.now()
+
+	group, err := domaingroup.Group{
+		ID:              groupID,
+		Name:            name,
+		Kind:            kind,
+		DefaultCurrency: currency,
+		SimplifyDebts:   true,
+		InviteToken:     inviteToken,
+		CreatedByUserID: input.User.ID,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+		Members:         members,
+	}.Validated()
+	if err != nil {
+		return CreateGroupOutput{}, err
+	}
+
+	created, createErr := s.groupRepository.CreateGroup(ctx, group, input.ViaAgent)
+	if createErr != nil {
+		return CreateGroupOutput{}, fmt.Errorf("create group: %w", createErr)
+	}
+
+	return CreateGroupOutput{Group: created}, nil
+}
+
+func (s *GroupServiceImpl) ListGroups(ctx context.Context, input ListGroupsInput) (ListGroupsOutput, error) {
+	groups, err := s.groupRepository.ListGroupsForUser(ctx, input.UserID, input.IncludeArchived)
+	if err != nil {
+		return ListGroupsOutput{}, fmt.Errorf("list groups: %w", err)
+	}
+
+	return ListGroupsOutput{Groups: groups}, nil
+}
+
+func (s *GroupServiceImpl) GetGroup(ctx context.Context, input GetGroupInput) (GetGroupOutput, error) {
+	group, err := s.memberGroup(ctx, input.UserID, input.GroupID)
+	if err != nil {
+		return GetGroupOutput{}, err
+	}
+
+	return GetGroupOutput{Group: group}, nil
+}
+
+// UpdateGroup patches the group settings and optionally replaces the default
+// split weights.
+func (s *GroupServiceImpl) UpdateGroup(ctx context.Context, input UpdateGroupInput) (UpdateGroupOutput, error) {
+	current, err := s.memberGroup(ctx, input.UserID, input.GroupID)
+	if err != nil {
+		return UpdateGroupOutput{}, err
+	}
+
+	updated := current
+	changedFields := make([]string, 0, 5)
+
+	if input.Name != nil {
+		name, nameErr := domaingroup.NormalizeName(*input.Name)
+		if nameErr != nil {
+			return UpdateGroupOutput{}, nameErr
+		}
+		updated.Name = name
+		changedFields = append(changedFields, "name")
+	}
+	if input.Kind != nil {
+		kind, kindErr := domaingroup.ParseKind(*input.Kind)
+		if kindErr != nil {
+			return UpdateGroupOutput{}, kindErr
+		}
+		updated.Kind = kind
+		changedFields = append(changedFields, "kind")
+	}
+	if input.DefaultCurrency != nil {
+		currency, currencyErr := money.ParseCurrency(*input.DefaultCurrency)
+		if currencyErr != nil {
+			return UpdateGroupOutput{}, fmt.Errorf("validate default currency: %w", domaingroup.ErrInvalidCurrency)
+		}
+		updated.DefaultCurrency = currency
+		changedFields = append(changedFields, "default_currency")
+	}
+	if input.SimplifyDebts != nil {
+		updated.SimplifyDebts = *input.SimplifyDebts
+		changedFields = append(changedFields, "simplify_debts")
+	}
+
+	var weights *[]domaingroup.MemberWeight
+	if input.DefaultWeights != nil {
+		validated, weightErr := validateWeights(current, *input.DefaultWeights)
+		if weightErr != nil {
+			return UpdateGroupOutput{}, weightErr
+		}
+		weights = &validated
+		changedFields = append(changedFields, "default_weights")
+	}
+
+	result, updateErr := s.groupRepository.UpdateGroup(ctx, domaingroup.Update{
+		ID:              current.ID,
+		Name:            updated.Name,
+		Kind:            updated.Kind,
+		DefaultCurrency: updated.DefaultCurrency,
+		SimplifyDebts:   updated.SimplifyDebts,
+		DefaultWeights:  weights,
+		ActorUserID:     input.UserID,
+		ViaAgent:        input.ViaAgent,
+		ChangedFields:   changedFields,
+		UpdatedAt:       s.now(),
+	})
+	if updateErr != nil {
+		return UpdateGroupOutput{}, fmt.Errorf("update group: %w", updateErr)
+	}
+
+	return UpdateGroupOutput{Group: result}, nil
+}
+
+// SetArchived archives or unarchives a group the caller belongs to.
+func (s *GroupServiceImpl) SetArchived(ctx context.Context, input SetArchivedInput) (SetArchivedOutput, error) {
+	current, err := s.memberGroup(ctx, input.UserID, input.GroupID)
+	if err != nil {
+		return SetArchivedOutput{}, err
+	}
+	if current.IsArchived() == input.Archived {
+		return SetArchivedOutput{Group: current}, nil
+	}
+
+	now := s.now()
+	var archivedAt *time.Time
+	if input.Archived {
+		archivedAt = &now
+	}
+
+	updated, updateErr := s.groupRepository.SetArchived(ctx, domaingroup.ArchiveUpdate{
+		ID:          current.ID,
+		ArchivedAt:  archivedAt,
+		ActorUserID: input.UserID,
+		ViaAgent:    input.ViaAgent,
+		UpdatedAt:   now,
+	})
+	if updateErr != nil {
+		return SetArchivedOutput{}, fmt.Errorf("archive group: %w", updateErr)
+	}
+
+	return SetArchivedOutput{Group: updated}, nil
+}
+
+// DeleteGroup removes a group only when every member's balance is zero.
+func (s *GroupServiceImpl) DeleteGroup(ctx context.Context, input DeleteGroupInput) error {
+	if _, err := s.memberGroup(ctx, input.UserID, input.GroupID); err != nil {
+		return err
+	}
+
+	settled, err := s.balanceChecker.IsGroupSettled(ctx, input.GroupID)
+	if err != nil {
+		return fmt.Errorf("check group balance: %w", err)
+	}
+	if !settled {
+		return domaingroup.ErrBalanceNotSettled
+	}
+
+	if err := s.groupRepository.DeleteGroup(ctx, input.GroupID); err != nil {
+		return fmt.Errorf("delete group: %w", err)
+	}
+
+	return nil
+}
+
+// AddMember adds an existing person or creates a placeholder, then returns the
+// new member row.
+func (s *GroupServiceImpl) AddMember(ctx context.Context, input AddMemberInput) (AddMemberOutput, error) {
+	current, err := s.memberGroup(ctx, input.UserID, input.GroupID)
+	if err != nil {
+		return AddMemberOutput{}, err
+	}
+
+	if input.PersonID != uuid.Nil && current.IsMember(input.PersonID) {
+		return AddMemberOutput{}, domaingroup.ErrAlreadyMember
+	}
+
+	person, err := s.resolvePerson(ctx, input.UserID, MemberSpec{
+		PersonID: input.PersonID,
+		Name:     input.Name,
+		Email:    input.Email,
+	})
+	if err != nil {
+		return AddMemberOutput{}, err
+	}
+	if current.IsMember(person.ID) {
+		return AddMemberOutput{}, domaingroup.ErrAlreadyMember
+	}
+
+	updated, addErr := s.groupRepository.AddMember(ctx, domaingroup.MemberAdd{
+		GroupID:     current.ID,
+		Person:      person,
+		ActorUserID: input.UserID,
+		ViaAgent:    input.ViaAgent,
+		JoinedAt:    s.now(),
+	})
+	if addErr != nil {
+		return AddMemberOutput{}, fmt.Errorf("add group member: %w", addErr)
+	}
+
+	member, ok := updated.Member(person.ID)
+	if !ok {
+		return AddMemberOutput{}, fmt.Errorf("add group member: member missing after insert")
+	}
+
+	return AddMemberOutput{Member: member}, nil
+}
+
+// RemoveMember removes a current member or lets the caller leave, only when
+// that person's balance in the group is zero.
+func (s *GroupServiceImpl) RemoveMember(ctx context.Context, input RemoveMemberInput) error {
+	current, err := s.memberGroup(ctx, input.UserID, input.GroupID)
+	if err != nil {
+		return err
+	}
+
+	member, ok := current.Member(input.PersonID)
+	if !ok {
+		return fmt.Errorf("remove group member: %w", domaingroup.ErrMemberNotFound)
+	}
+
+	settled, err := s.balanceChecker.IsGroupMemberSettled(ctx, current.ID, input.PersonID)
+	if err != nil {
+		return fmt.Errorf("check member balance: %w", err)
+	}
+	if !settled {
+		return domaingroup.ErrBalanceNotSettled
+	}
+
+	if _, removeErr := s.groupRepository.RemoveMember(ctx, domaingroup.MemberRemove{
+		GroupID:     current.ID,
+		Person:      member.User,
+		ActorUserID: input.UserID,
+		ViaAgent:    input.ViaAgent,
+		RemovedAt:   s.now(),
+	}); removeErr != nil {
+		return fmt.Errorf("remove group member: %w", removeErr)
+	}
+
+	return nil
+}
+
+func (s *GroupServiceImpl) RotateInvite(ctx context.Context, input RotateInviteInput) (RotateInviteOutput, error) {
+	current, err := s.memberGroup(ctx, input.UserID, input.GroupID)
+	if err != nil {
+		return RotateInviteOutput{}, err
+	}
+
+	inviteToken, err := domaingroup.NewInviteToken()
+	if err != nil {
+		return RotateInviteOutput{}, err
+	}
+
+	updated, rotateErr := s.groupRepository.RotateInvite(ctx, domaingroup.RotateInvite{
+		GroupID:     current.ID,
+		InviteToken: inviteToken,
+		ActorUserID: input.UserID,
+		ViaAgent:    input.ViaAgent,
+		UpdatedAt:   s.now(),
+	})
+	if rotateErr != nil {
+		return RotateInviteOutput{}, fmt.Errorf("rotate invite: %w", rotateErr)
+	}
+
+	return RotateInviteOutput{Group: updated}, nil
+}
+
+// PreviewInvite shows the group behind an invite link and the name-only
+// placeholders that can be claimed.
+func (s *GroupServiceImpl) PreviewInvite(ctx context.Context, input PreviewInviteInput) (PreviewInviteOutput, error) {
+	group, err := s.groupRepository.GetGroupByInviteToken(ctx, input.Token)
+	if err != nil {
+		return PreviewInviteOutput{}, fmt.Errorf("preview invite: %w", err)
+	}
+
+	claimable, err := s.groupRepository.ListClaimablePlaceholders(ctx, group.ID)
+	if err != nil {
+		return PreviewInviteOutput{}, fmt.Errorf("preview invite: %w", err)
+	}
+
+	return PreviewInviteOutput{Group: group, Claimable: claimable}, nil
+}
+
+// AcceptInvite joins the group, or claims a name-only placeholder so every
+// expense and friendship follows the claimer.
+func (s *GroupServiceImpl) AcceptInvite(ctx context.Context, input AcceptInviteInput) (AcceptInviteOutput, error) {
+	group, err := s.groupRepository.GetGroupByInviteToken(ctx, input.Token)
+	if err != nil {
+		return AcceptInviteOutput{}, fmt.Errorf("accept invite: %w", err)
+	}
+
+	if input.ClaimPersonID != uuid.Nil {
+		if input.ClaimPersonID == input.User.ID {
+			return AcceptInviteOutput{}, fmt.Errorf("accept invite: %w", domaingroup.ErrClaimAlreadyMember)
+		}
+
+		claimed, claimErr := s.groupRepository.ClaimPlaceholder(ctx, domaingroup.Claim{
+			GroupID:       group.ID,
+			ClaimerID:     input.User.ID,
+			PlaceholderID: input.ClaimPersonID,
+			ActorUserID:   input.User.ID,
+			ViaAgent:      input.ViaAgent,
+			ClaimedAt:     s.now(),
+		})
+		if claimErr != nil {
+			return AcceptInviteOutput{}, fmt.Errorf("accept invite: %w", claimErr)
+		}
+
+		return AcceptInviteOutput{Group: claimed}, nil
+	}
+
+	joined, joinErr := s.groupRepository.Join(ctx, domaingroup.Join{
+		GroupID:     group.ID,
+		Person:      input.User,
+		ActorUserID: input.User.ID,
+		ViaAgent:    input.ViaAgent,
+		JoinedAt:    s.now(),
+	})
+	if joinErr != nil {
+		return AcceptInviteOutput{}, fmt.Errorf("accept invite: %w", joinErr)
+	}
+
+	return AcceptInviteOutput{Group: joined}, nil
+}
+
+func (s *GroupServiceImpl) memberGroup(ctx context.Context, userID, groupID uuid.UUID) (domaingroup.Group, error) {
+	group, err := s.groupRepository.GetGroup(ctx, groupID)
+	if err != nil {
+		return domaingroup.Group{}, fmt.Errorf("get group: %w", err)
+	}
+	if !group.IsMember(userID) {
+		return domaingroup.Group{}, fmt.Errorf("get group: %w", domaingroup.ErrGroupNotFound)
+	}
+
+	return group, nil
+}
+
+// resolvePerson turns a member spec into a person: an existing person by id, an
+// existing person found by email, or a new placeholder.
+func (s *GroupServiceImpl) resolvePerson(ctx context.Context, userID uuid.UUID, spec MemberSpec) (domainuser.User, error) {
+	if spec.PersonID != uuid.Nil {
+		person, err := s.personRepository.GetPerson(ctx, spec.PersonID)
+		if err != nil {
+			return domainuser.User{}, fmt.Errorf("get person: %w", err)
+		}
+
+		return person, nil
+	}
+
+	name, err := domainperson.NormalizeName(spec.Name)
+	if err != nil {
+		return domainuser.User{}, err
+	}
+	email, err := domainperson.NormalizeEmail(spec.Email)
+	if err != nil {
+		return domainuser.User{}, err
+	}
+
+	if email != "" {
+		existing, findErr := s.personRepository.FindPersonByEmail(ctx, email)
+		switch {
+		case findErr == nil:
+			return existing, nil
+		case errors.Is(findErr, domainuser.ErrUserNotFound):
+		default:
+			return domainuser.User{}, fmt.Errorf("find person by email: %w", findErr)
+		}
+	}
+
+	personID, err := s.newID()
+	if err != nil {
+		return domainuser.User{}, fmt.Errorf("new person id: %w", err)
+	}
+	now := s.now()
+	created, createErr := s.personRepository.CreatePerson(ctx, domainuser.User{
+		ID:              personID,
+		Email:           email,
+		Name:            name,
+		DefaultCurrency: domainuser.DefaultCurrency,
+		CreatedByUserID: userID,
+		CreatedAt:       now,
+		UpdatedAt:       now,
+	})
+	if createErr != nil {
+		if errors.Is(createErr, domainuser.ErrUserAlreadyExists) && email != "" {
+			existing, findErr := s.personRepository.FindPersonByEmail(ctx, email)
+			if findErr == nil {
+				return existing, nil
+			}
+		}
+
+		return domainuser.User{}, fmt.Errorf("create person: %w", createErr)
+	}
+
+	return created, nil
+}
+
+func validateWeights(group domaingroup.Group, weights []domaingroup.MemberWeight) ([]domaingroup.MemberWeight, error) {
+	validated := make([]domaingroup.MemberWeight, 0, len(weights))
+	seen := make(map[uuid.UUID]struct{}, len(weights))
+
+	for _, weight := range weights {
+		if weight.Weight <= 0 {
+			return nil, fmt.Errorf("%w: weight must be positive", domaingroup.ErrInvalidWeight)
+		}
+		if !group.IsMember(weight.PersonID) {
+			return nil, fmt.Errorf("%w: person is not a current member", domaingroup.ErrInvalidMember)
+		}
+		if _, exists := seen[weight.PersonID]; exists {
+			return nil, fmt.Errorf("%w: person is listed twice", domaingroup.ErrInvalidMember)
+		}
+		seen[weight.PersonID] = struct{}{}
+		validated = append(validated, weight)
+	}
+
+	return validated, nil
+}

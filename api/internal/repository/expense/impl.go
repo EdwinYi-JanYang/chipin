@@ -1,0 +1,750 @@
+package expense
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	domainactivity "github.com/pl3lee/chipin/api/internal/domain/activity"
+	domaincategory "github.com/pl3lee/chipin/api/internal/domain/category"
+	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
+	domainmoney "github.com/pl3lee/chipin/api/internal/domain/money"
+	domainsplit "github.com/pl3lee/chipin/api/internal/domain/split"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	activityrepo "github.com/pl3lee/chipin/api/internal/repository/activity"
+	repositorydb "github.com/pl3lee/chipin/api/internal/repository/db"
+	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
+)
+
+type ExpenseRepositoryImpl struct {
+	queries    *sqlc.Queries
+	transactor repositorydb.Transactor
+	activities *activityrepo.ActivityRepositoryImpl
+}
+
+func NewExpenseRepository(queries *sqlc.Queries, transactor repositorydb.Transactor, activities *activityrepo.ActivityRepositoryImpl) *ExpenseRepositoryImpl {
+	return &ExpenseRepositoryImpl{queries: queries, transactor: transactor, activities: activities}
+}
+
+// CreateExpense stores the expense, its payers, shares and items, the
+// friendships a direct expense creates, and its activity in one transaction.
+func (r *ExpenseRepositoryImpl) CreateExpense(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
+	var created domainexpense.Expense
+
+	txErr := r.transactor.InTx(ctx, r.queries, func(queries *sqlc.Queries) error {
+		if err := insertExpense(ctx, queries, input); err != nil {
+			return err
+		}
+		if err := r.record(ctx, queries, record); err != nil {
+			return err
+		}
+		var readErr error
+		created, readErr = r.getExpense(ctx, queries, domainexpense.GetInput{ActorUserID: record.ActorUserID, ExpenseID: input.ID})
+		return readErr
+	})
+	if txErr != nil {
+		return domainexpense.Expense{}, fmt.Errorf("create expense: %w", txErr)
+	}
+
+	return created, nil
+}
+
+// UpdateExpense replaces the payers, shares and items of an existing expense and
+// records the update in the same transaction.
+func (r *ExpenseRepositoryImpl) UpdateExpense(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
+	var updated domainexpense.Expense
+
+	txErr := r.transactor.InTx(ctx, r.queries, func(queries *sqlc.Queries) error {
+		_, err := queries.UpdateExpense(ctx, sqlc.UpdateExpenseParams{
+			GroupID:         pgtypeUUID(input.GroupID),
+			Description:     input.Description,
+			Category:        string(input.Category),
+			Currency:        input.Currency.String(),
+			TotalMinor:      input.TotalMinor,
+			SplitMethod:     string(input.SplitMethod),
+			ExtrasMinor:     input.ExtrasMinor,
+			ExpenseDate:     input.Date,
+			Notes:           input.Notes,
+			UpdatedByUserID: pgtypeUUID(input.UpdatedBy.ID),
+			UpdatedAt:       pgtypeTimestamptz(input.UpdatedAt),
+			ID:              pgtypeUUID(input.ID),
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domainexpense.ErrExpenseNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := replaceExpenseRows(ctx, queries, input); err != nil {
+			return err
+		}
+		if err := r.record(ctx, queries, record); err != nil {
+			return err
+		}
+		var readErr error
+		updated, readErr = r.getExpense(ctx, queries, domainexpense.GetInput{
+			ActorUserID: record.ActorUserID, ExpenseID: input.ID, IncludeDeleted: true,
+		})
+		return readErr
+	})
+	if txErr != nil {
+		return domainexpense.Expense{}, fmt.Errorf("update expense: %w", txErr)
+	}
+
+	return updated, nil
+}
+
+// SetExpenseDeleted soft deletes or restores one expense and records the change.
+func (r *ExpenseRepositoryImpl) SetExpenseDeleted(ctx context.Context, input domainexpense.Deletion, record domainactivity.NewActivity) (domainexpense.Expense, error) {
+	var updated domainexpense.Expense
+
+	txErr := r.transactor.InTx(ctx, r.queries, func(queries *sqlc.Queries) error {
+		deletedAt := pgtypeTimestamptz(input.DeletedAt)
+		if !input.Deleted {
+			deletedAt = pgtype.Timestamptz{}
+		}
+		row, err := queries.SetExpenseDeleted(ctx, sqlc.SetExpenseDeletedParams{
+			DeletedAt:       deletedAt,
+			UpdatedByUserID: pgtypeUUID(input.ActorUserID),
+			UpdatedAt:       pgtypeTimestamptz(input.UpdatedAt),
+			ID:              pgtypeUUID(input.ExpenseID),
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domainexpense.ErrExpenseNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := r.record(ctx, queries, record); err != nil {
+			return err
+		}
+		records := []expenseRecord{recordFromExpenseRow(row)}
+		hydrated, hydrateErr := r.hydrate(ctx, queries, records)
+		if hydrateErr != nil {
+			return hydrateErr
+		}
+		updated = hydrated[0]
+		return nil
+	})
+	if txErr != nil {
+		return domainexpense.Expense{}, fmt.Errorf("set expense deleted: %w", txErr)
+	}
+
+	return updated, nil
+}
+
+// SetExpenseReceipt attaches or clears the receipt file of one expense.
+func (r *ExpenseRepositoryImpl) SetExpenseReceipt(ctx context.Context, input domainexpense.ReceiptUpdate) (domainexpense.Expense, error) {
+	row, err := r.queries.SetExpenseReceipt(ctx, sqlc.SetExpenseReceiptParams{
+		ReceiptPath:        pgtypeText(input.Path),
+		ReceiptContentType: pgtypeText(input.ContentType),
+		UpdatedByUserID:    pgtypeUUID(input.ActorUserID),
+		UpdatedAt:          pgtypeTimestamptz(input.UpdatedAt),
+		ID:                 pgtypeUUID(input.ExpenseID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domainexpense.Expense{}, fmt.Errorf("set expense receipt: %w", domainexpense.ErrExpenseNotFound)
+	}
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("set expense receipt: %w", err)
+	}
+	hydrated, hydrateErr := r.hydrate(ctx, r.queries, []expenseRecord{recordFromExpenseRow(row)})
+	if hydrateErr != nil {
+		return domainexpense.Expense{}, fmt.Errorf("set expense receipt: %w", hydrateErr)
+	}
+
+	return hydrated[0], nil
+}
+
+// GetExpense reads one expense the actor can see.
+func (r *ExpenseRepositoryImpl) GetExpense(ctx context.Context, input domainexpense.GetInput) (domainexpense.Expense, error) {
+	found, err := r.getExpense(ctx, r.queries, input)
+	if err != nil {
+		return domainexpense.Expense{}, fmt.Errorf("get expense: %w", err)
+	}
+
+	return found, nil
+}
+
+// ListExpenses lists one filtered page of the expenses the actor can see.
+func (r *ExpenseRepositoryImpl) ListExpenses(ctx context.Context, query domainexpense.ListQuery) (domainexpense.Page, error) {
+	limit := query.Limit
+	if limit <= 0 {
+		limit = defaultListLimit
+	}
+	params := sqlc.ListExpensesParams{
+		ActorUserID:     pgtypeUUID(query.ActorUserID),
+		IncludeDeleted:  query.IncludeDeleted,
+		GroupIDApplied:  query.GroupID != uuid.Nil,
+		GroupID:         pgtypeUUID(query.GroupID),
+		PersonIDApplied: query.PersonID != uuid.Nil,
+		PersonID:        pgtypeUUID(query.PersonID),
+		SearchApplied:   query.Search != "",
+		SearchText:      query.Search,
+		CategoryApplied: query.Category != "",
+		Category:        string(query.Category),
+		KindApplied:     query.Kind != "",
+		Kind:            string(query.Kind),
+		FromDateApplied: !query.FromDate.IsZero(),
+		FromDate:        query.FromDate,
+		ToDateApplied:   !query.ToDate.IsZero(),
+		ToDate:          query.ToDate,
+		CursorApplied:   query.Cursor != nil,
+		LimitCount:      int32(limit + 1),
+	}
+	if query.Cursor != nil {
+		params.CursorDate = query.Cursor.Date
+		params.CursorCreatedAt = pgtypeTimestamptz(query.Cursor.CreatedAt)
+		params.CursorID = pgtypeUUID(query.Cursor.ID)
+	}
+
+	rows, err := r.queries.ListExpenses(ctx, params)
+	if err != nil {
+		return domainexpense.Page{}, fmt.Errorf("list expenses: %w", err)
+	}
+
+	records := make([]expenseRecord, 0, len(rows))
+	for _, row := range rows {
+		records = append(records, recordFromListRow(row))
+	}
+	var nextCursor *domainexpense.Cursor
+	if len(records) > limit {
+		records = records[:limit]
+		last := records[len(records)-1]
+		nextCursor = &domainexpense.Cursor{
+			Date:      last.ExpenseDate,
+			CreatedAt: timeFromPgtype(last.CreatedAt),
+			ID:        uuidFromPgtype(last.ID),
+		}
+	}
+	expenses, hydrateErr := r.hydrate(ctx, r.queries, records)
+	if hydrateErr != nil {
+		return domainexpense.Page{}, fmt.Errorf("list expenses: %w", hydrateErr)
+	}
+
+	return domainexpense.Page{Expenses: expenses, NextCursor: nextCursor}, nil
+}
+
+// ListExpensesForActorByIDs reads the expenses a person can currently see,
+// batched for callers that list schedules with their templates.
+func (r *ExpenseRepositoryImpl) ListExpensesForActorByIDs(ctx context.Context, actorID uuid.UUID, expenseIDs []uuid.UUID) ([]domainexpense.Expense, error) {
+	if len(expenseIDs) == 0 {
+		return []domainexpense.Expense{}, nil
+	}
+	rows, err := r.queries.ListExpenseRowsForActorByIDs(ctx, sqlc.ListExpenseRowsForActorByIDsParams{
+		ActorUserID: pgtypeUUID(actorID),
+		ExpenseIds:  pgtypeUUIDSlice(expenseIDs),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list expenses by ids: %w", err)
+	}
+	records := make([]expenseRecord, 0, len(rows))
+	for _, row := range rows {
+		records = append(records, recordFromIDsRow(row))
+	}
+	expenses, hydrateErr := r.hydrate(ctx, r.queries, records)
+	if hydrateErr != nil {
+		return nil, fmt.Errorf("list expenses by ids: %w", hydrateErr)
+	}
+
+	return expenses, nil
+}
+
+func (r *ExpenseRepositoryImpl) ListGroupMemberIDs(ctx context.Context, groupID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := r.queries.ListExpenseGroupMemberIDs(ctx, pgtypeUUID(groupID))
+	if err != nil {
+		return nil, fmt.Errorf("list group members: %w", err)
+	}
+	members := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		members = append(members, uuidFromPgtype(row))
+	}
+
+	return members, nil
+}
+
+func (r *ExpenseRepositoryImpl) ListPeopleByIDs(ctx context.Context, ids []uuid.UUID) ([]domainuser.User, error) {
+	if len(ids) == 0 {
+		return []domainuser.User{}, nil
+	}
+	rows, err := r.queries.ListExpensePeopleByIDs(ctx, pgtypeUUIDSlice(ids))
+	if err != nil {
+		return nil, fmt.Errorf("list people: %w", err)
+	}
+	people := make([]domainuser.User, 0, len(rows))
+	for _, row := range rows {
+		people = append(people, personFromRow(row.ID, row.GoogleSubject, row.Email, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt))
+	}
+
+	return people, nil
+}
+
+func (r *ExpenseRepositoryImpl) ListComments(ctx context.Context, expenseID uuid.UUID) ([]domainexpense.Comment, error) {
+	rows, err := r.queries.ListExpenseComments(ctx, pgtypeUUID(expenseID))
+	if err != nil {
+		return nil, fmt.Errorf("list comments: %w", err)
+	}
+	comments := make([]domainexpense.Comment, 0, len(rows))
+	for _, row := range rows {
+		comments = append(comments, domainexpense.Comment{
+			ID:        uuidFromPgtype(row.ID),
+			ExpenseID: uuidFromPgtype(row.ExpenseID),
+			Author:    personFromRow(row.PersonID, row.PersonGoogleSubject, row.PersonEmail, row.PersonName, row.PersonAvatarUrl, row.PersonDefaultCurrency, row.PersonCreatedByUserID, row.PersonCreatedAt, row.PersonUpdatedAt),
+			Body:      row.Body,
+			CreatedAt: timeFromPgtype(row.CreatedAt),
+			DeletedAt: timeFromPgtype(row.DeletedAt),
+		})
+	}
+
+	return comments, nil
+}
+
+func (r *ExpenseRepositoryImpl) GetComment(ctx context.Context, expenseID uuid.UUID, commentID uuid.UUID) (domainexpense.Comment, error) {
+	row, err := r.queries.GetExpenseComment(ctx, sqlc.GetExpenseCommentParams{
+		ID:        pgtypeUUID(commentID),
+		ExpenseID: pgtypeUUID(expenseID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domainexpense.Comment{}, fmt.Errorf("get comment: %w", domainexpense.ErrCommentNotFound)
+	}
+	if err != nil {
+		return domainexpense.Comment{}, fmt.Errorf("get comment: %w", err)
+	}
+
+	return domainexpense.Comment{
+		ID:        uuidFromPgtype(row.ID),
+		ExpenseID: uuidFromPgtype(row.ExpenseID),
+		Author:    personFromRow(row.PersonID, row.PersonGoogleSubject, row.PersonEmail, row.PersonName, row.PersonAvatarUrl, row.PersonDefaultCurrency, row.PersonCreatedByUserID, row.PersonCreatedAt, row.PersonUpdatedAt),
+		Body:      row.Body,
+		CreatedAt: timeFromPgtype(row.CreatedAt),
+		DeletedAt: timeFromPgtype(row.DeletedAt),
+	}, nil
+}
+
+// CreateComment stores a comment and its activity in one transaction.
+func (r *ExpenseRepositoryImpl) CreateComment(ctx context.Context, input domainexpense.NewComment, record domainactivity.NewActivity) (domainexpense.Comment, error) {
+	var created domainexpense.Comment
+
+	txErr := r.transactor.InTx(ctx, r.queries, func(queries *sqlc.Queries) error {
+		if err := queries.CreateExpenseComment(ctx, sqlc.CreateExpenseCommentParams{
+			ID:        pgtypeUUID(input.ID),
+			ExpenseID: pgtypeUUID(input.ExpenseID),
+			UserID:    pgtypeUUID(input.AuthorID),
+			Body:      input.Body,
+			CreatedAt: pgtypeTimestamptz(input.CreatedAt),
+		}); err != nil {
+			return err
+		}
+		if err := r.record(ctx, queries, record); err != nil {
+			return err
+		}
+		row, readErr := queries.GetExpenseComment(ctx, sqlc.GetExpenseCommentParams{
+			ID:        pgtypeUUID(input.ID),
+			ExpenseID: pgtypeUUID(input.ExpenseID),
+		})
+		if readErr != nil {
+			return readErr
+		}
+		created = domainexpense.Comment{
+			ID:        uuidFromPgtype(row.ID),
+			ExpenseID: uuidFromPgtype(row.ExpenseID),
+			Author:    personFromRow(row.PersonID, row.PersonGoogleSubject, row.PersonEmail, row.PersonName, row.PersonAvatarUrl, row.PersonDefaultCurrency, row.PersonCreatedByUserID, row.PersonCreatedAt, row.PersonUpdatedAt),
+			Body:      row.Body,
+			CreatedAt: timeFromPgtype(row.CreatedAt),
+			DeletedAt: timeFromPgtype(row.DeletedAt),
+		}
+		return nil
+	})
+	if txErr != nil {
+		return domainexpense.Comment{}, fmt.Errorf("create comment: %w", txErr)
+	}
+
+	return created, nil
+}
+
+// DeleteComment soft deletes one comment written by the actor.
+func (r *ExpenseRepositoryImpl) DeleteComment(ctx context.Context, input domainexpense.CommentDeletion) error {
+	deleted, err := r.queries.DeleteExpenseComment(ctx, sqlc.DeleteExpenseCommentParams{
+		ID:        pgtypeUUID(input.CommentID),
+		ExpenseID: pgtypeUUID(input.ExpenseID),
+		DeletedAt: pgtypeTimestamptz(input.DeletedAt),
+	})
+	if err != nil {
+		return fmt.Errorf("delete comment: %w", err)
+	}
+	if deleted == 0 {
+		return fmt.Errorf("delete comment: %w", domainexpense.ErrCommentNotFound)
+	}
+
+	return nil
+}
+
+// CreateInstanceTx copies a recurring template onto its due date inside the
+// caller's transaction, with the schedule id and an expense_created activity
+// whose actor is the schedule creator.
+func (r *ExpenseRepositoryImpl) CreateInstanceTx(ctx context.Context, queries *sqlc.Queries, input domainexpense.Instance) (domainexpense.Expense, error) {
+	templateRow, err := queries.GetExpenseRow(ctx, pgtypeUUID(input.TemplateExpenseID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domainexpense.Expense{}, domainexpense.ErrExpenseNotFound
+	}
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	if templateRow.DeletedAt.Valid {
+		return domainexpense.Expense{}, domainexpense.ErrExpenseNotFound
+	}
+	hydrated, hydrateErr := r.hydrate(ctx, queries, []expenseRecord{recordFromExpenseRow(templateRow)})
+	if hydrateErr != nil {
+		return domainexpense.Expense{}, hydrateErr
+	}
+	instance, buildErr := instanceFromTemplate(hydrated[0], input)
+	if buildErr != nil {
+		return domainexpense.Expense{}, buildErr
+	}
+	if err := insertExpense(ctx, queries, instance); err != nil {
+		return domainexpense.Expense{}, err
+	}
+	recipients := instance.InvolvedPersonIDs()
+	if instance.GroupID != uuid.Nil {
+		members, memberErr := r.ListGroupMemberIDs(ctx, instance.GroupID)
+		if memberErr != nil {
+			return domainexpense.Expense{}, memberErr
+		}
+		recipients = append(recipients, members...)
+	}
+	activityID, idErr := uuid.NewV7()
+	if idErr != nil {
+		return domainexpense.Expense{}, idErr
+	}
+	if err := r.record(ctx, queries, domainactivity.NewActivity{
+		ID:          activityID,
+		ActorUserID: input.ActorUserID,
+		Kind:        domainactivity.KindExpenseCreated,
+		GroupID:     instance.GroupID,
+		ExpenseID:   instance.ID,
+		CreatedAt:   input.CreatedAt,
+		Recipients:  recipients,
+		Payload: domainactivity.Payload{
+			ExpenseDescription: instance.Description,
+			TotalMinor:         &instance.TotalMinor,
+			Currency:           instance.Currency.String(),
+		},
+	}); err != nil {
+		return domainexpense.Expense{}, err
+	}
+	instanceRow, rowErr := queries.GetExpenseRow(ctx, pgtypeUUID(instance.ID))
+	if rowErr != nil {
+		return domainexpense.Expense{}, rowErr
+	}
+	created, createdErr := r.hydrate(ctx, queries, []expenseRecord{recordFromExpenseRow(instanceRow)})
+	if createdErr != nil {
+		return domainexpense.Expense{}, createdErr
+	}
+
+	return created[0], nil
+}
+
+func (r *ExpenseRepositoryImpl) record(ctx context.Context, queries *sqlc.Queries, record domainactivity.NewActivity) error {
+	if _, err := r.activities.RecordTx(ctx, queries, record); err != nil {
+		return fmt.Errorf("record expense activity: %w", err)
+	}
+
+	return nil
+}
+
+func (r *ExpenseRepositoryImpl) getExpense(ctx context.Context, queries *sqlc.Queries, input domainexpense.GetInput) (domainexpense.Expense, error) {
+	row, err := queries.GetExpenseForActor(ctx, sqlc.GetExpenseForActorParams{
+		ActorUserID:    pgtypeUUID(input.ActorUserID),
+		ExpenseID:      pgtypeUUID(input.ExpenseID),
+		IncludeDeleted: input.IncludeDeleted,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domainexpense.Expense{}, domainexpense.ErrExpenseNotFound
+	}
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	hydrated, hydrateErr := r.hydrate(ctx, queries, []expenseRecord{recordFromGetRow(row)})
+	if hydrateErr != nil {
+		return domainexpense.Expense{}, hydrateErr
+	}
+
+	return hydrated[0], nil
+}
+
+func (r *ExpenseRepositoryImpl) hydrate(ctx context.Context, queries *sqlc.Queries, records []expenseRecord) ([]domainexpense.Expense, error) {
+	expenses := make([]domainexpense.Expense, 0, len(records))
+	if len(records) == 0 {
+		return expenses, nil
+	}
+	ids := make([]pgtype.UUID, 0, len(records))
+	byID := make(map[uuid.UUID]*domainexpense.Expense, len(records))
+	personIDs := make([]uuid.UUID, 0, len(records)*2)
+	for _, record := range records {
+		ids = append(ids, record.ID)
+		expense := baseExpense(record)
+		expenses = append(expenses, expense)
+		byID[expense.ID] = &expenses[len(expenses)-1]
+		personIDs = append(personIDs, uuidFromPgtype(record.CreatedByUserID), uuidFromPgtype(record.UpdatedByUserID))
+	}
+
+	payers, err := queries.ListExpensePayersByExpenseIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list expense payers: %w", err)
+	}
+	for _, row := range payers {
+		expense, ok := byID[uuidFromPgtype(row.ExpenseID)]
+		if !ok {
+			continue
+		}
+		expense.Payers = append(expense.Payers, domainexpense.Payer{
+			Person:    personFromRow(row.PersonID, row.PersonGoogleSubject, row.PersonEmail, row.PersonName, row.PersonAvatarUrl, row.PersonDefaultCurrency, row.PersonCreatedByUserID, row.PersonCreatedAt, row.PersonUpdatedAt),
+			PaidMinor: row.PaidMinor,
+		})
+	}
+
+	shares, err := queries.ListExpenseSharesByExpenseIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list expense shares: %w", err)
+	}
+	for _, row := range shares {
+		expense, ok := byID[uuidFromPgtype(row.ExpenseID)]
+		if !ok {
+			continue
+		}
+		expense.Shares = append(expense.Shares, domainexpense.Share{
+			Person:    personFromRow(row.PersonID, row.PersonGoogleSubject, row.PersonEmail, row.PersonName, row.PersonAvatarUrl, row.PersonDefaultCurrency, row.PersonCreatedByUserID, row.PersonCreatedAt, row.PersonUpdatedAt),
+			OwedMinor: row.OwedMinor,
+			Value:     numericText(row.InputValue),
+		})
+	}
+
+	items, err := queries.ListExpenseItemsByExpenseIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list expense items: %w", err)
+	}
+	itemsByID := make(map[uuid.UUID]*domainexpense.Item, len(items))
+	for _, row := range items {
+		expense, ok := byID[uuidFromPgtype(row.ExpenseID)]
+		if !ok {
+			continue
+		}
+		expense.Items = append(expense.Items, domainexpense.Item{
+			ID:          uuidFromPgtype(row.ID),
+			Name:        row.Name,
+			AmountMinor: row.AmountMinor,
+		})
+		itemsByID[uuidFromPgtype(row.ID)] = &expense.Items[len(expense.Items)-1]
+	}
+
+	assignees, err := queries.ListExpenseItemAssigneesByExpenseIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("list expense item assignees: %w", err)
+	}
+	for _, row := range assignees {
+		item, ok := itemsByID[uuidFromPgtype(row.ItemID)]
+		if !ok {
+			continue
+		}
+		item.People = append(item.People, personFromRow(row.PersonID, row.PersonGoogleSubject, row.PersonEmail, row.PersonName, row.PersonAvatarUrl, row.PersonDefaultCurrency, row.PersonCreatedByUserID, row.PersonCreatedAt, row.PersonUpdatedAt))
+	}
+
+	people, err := queries.ListExpensePeopleByIDs(ctx, pgtypeUUIDSlice(personIDs))
+	if err != nil {
+		return nil, fmt.Errorf("list expense people: %w", err)
+	}
+	peopleByID := make(map[uuid.UUID]domainuser.User, len(people))
+	for _, row := range people {
+		peopleByID[uuidFromPgtype(row.ID)] = personFromRow(row.ID, row.GoogleSubject, row.Email, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt)
+	}
+	for index := range expenses {
+		expenses[index].CreatedBy = peopleByID[expenses[index].CreatedBy.ID]
+		expenses[index].UpdatedBy = peopleByID[expenses[index].UpdatedBy.ID]
+	}
+
+	return expenses, nil
+}
+
+func baseExpense(record expenseRecord) domainexpense.Expense {
+	return domainexpense.Expense{
+		ID:                  uuidFromPgtype(record.ID),
+		Kind:                domainexpense.Kind(record.Kind),
+		GroupID:             uuidFromPgtype(record.GroupID),
+		GroupName:           record.GroupName,
+		Description:         record.Description,
+		Category:            domaincategory.ID(record.Category),
+		Currency:            domainmoney.Currency(record.Currency),
+		TotalMinor:          record.TotalMinor,
+		SplitMethod:         domainsplit.Method(record.SplitMethod),
+		ExtrasMinor:         record.ExtrasMinor,
+		Date:                record.ExpenseDate,
+		Notes:               record.Notes,
+		ReceiptPath:         textFromPgtype(record.ReceiptPath),
+		ReceiptContentType:  textFromPgtype(record.ReceiptContentType),
+		RecurringScheduleID: uuidFromPgtype(record.RecurringScheduleID),
+		Repeat:              domainexpense.Repeat(record.Repeat),
+		CommentCount:        int(record.CommentCount),
+		MyEffectMinor:       record.MyEffectMinor,
+		CreatedBy:           domainuser.User{ID: uuidFromPgtype(record.CreatedByUserID)},
+		UpdatedBy:           domainuser.User{ID: uuidFromPgtype(record.UpdatedByUserID)},
+		CreatedAt:           timeFromPgtype(record.CreatedAt),
+		UpdatedAt:           timeFromPgtype(record.UpdatedAt),
+		DeletedAt:           timeFromPgtype(record.DeletedAt),
+		Payers:              []domainexpense.Payer{},
+		Shares:              []domainexpense.Share{},
+		Items:               []domainexpense.Item{},
+	}
+}
+
+func insertExpense(ctx context.Context, queries *sqlc.Queries, input domainexpense.Expense) error {
+	_, err := queries.CreateExpense(ctx, sqlc.CreateExpenseParams{
+		ID:                  pgtypeUUID(input.ID),
+		GroupID:             pgtypeUUID(input.GroupID),
+		Kind:                string(input.Kind),
+		Description:         input.Description,
+		Category:            string(input.Category),
+		Currency:            input.Currency.String(),
+		TotalMinor:          input.TotalMinor,
+		SplitMethod:         string(input.SplitMethod),
+		ExtrasMinor:         input.ExtrasMinor,
+		ExpenseDate:         input.Date,
+		Notes:               input.Notes,
+		RecurringScheduleID: pgtypeUUID(input.RecurringScheduleID),
+		CreatedByUserID:     pgtypeUUID(input.CreatedBy.ID),
+		UpdatedByUserID:     pgtypeUUID(input.UpdatedBy.ID),
+		CreatedAt:           pgtypeTimestamptz(input.CreatedAt),
+		UpdatedAt:           pgtypeTimestamptz(input.UpdatedAt),
+	})
+	if err != nil {
+		return err
+	}
+	if err := insertExpenseRows(ctx, queries, input); err != nil {
+		return err
+	}
+	if input.GroupID == uuid.Nil {
+		if err := ensureFriendPairs(ctx, queries, input.InvolvedPersonIDs()); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func insertExpenseRows(ctx context.Context, queries *sqlc.Queries, input domainexpense.Expense) error {
+	for _, payer := range input.Payers {
+		if err := queries.CreateExpensePayer(ctx, sqlc.CreateExpensePayerParams{
+			ExpenseID: pgtypeUUID(input.ID),
+			UserID:    pgtypeUUID(payer.Person.ID),
+			PaidMinor: payer.PaidMinor,
+		}); err != nil {
+			return err
+		}
+	}
+	for _, share := range input.Shares {
+		if err := queries.CreateExpenseShare(ctx, sqlc.CreateExpenseShareParams{
+			ExpenseID:  pgtypeUUID(input.ID),
+			UserID:     pgtypeUUID(share.Person.ID),
+			OwedMinor:  share.OwedMinor,
+			InputValue: share.Value,
+		}); err != nil {
+			return err
+		}
+	}
+	for position, item := range input.Items {
+		if err := queries.CreateExpenseItem(ctx, sqlc.CreateExpenseItemParams{
+			ID:          pgtypeUUID(item.ID),
+			ExpenseID:   pgtypeUUID(input.ID),
+			Position:    int32(position),
+			Name:        item.Name,
+			AmountMinor: item.AmountMinor,
+		}); err != nil {
+			return err
+		}
+		for _, person := range item.People {
+			if err := queries.CreateExpenseItemAssignee(ctx, sqlc.CreateExpenseItemAssigneeParams{
+				ItemID: pgtypeUUID(item.ID),
+				UserID: pgtypeUUID(person.ID),
+			}); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func replaceExpenseRows(ctx context.Context, queries *sqlc.Queries, input domainexpense.Expense) error {
+	if err := queries.DeleteExpensePayers(ctx, pgtypeUUID(input.ID)); err != nil {
+		return err
+	}
+	if err := queries.DeleteExpenseShares(ctx, pgtypeUUID(input.ID)); err != nil {
+		return err
+	}
+	if err := queries.DeleteExpenseItems(ctx, pgtypeUUID(input.ID)); err != nil {
+		return err
+	}
+	if err := insertExpenseRows(ctx, queries, input); err != nil {
+		return err
+	}
+	if input.GroupID == uuid.Nil {
+		if err := ensureFriendPairs(ctx, queries, input.InvolvedPersonIDs()); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func ensureFriendPairs(ctx context.Context, queries *sqlc.Queries, people []uuid.UUID) error {
+	for i := 0; i < len(people); i++ {
+		for j := i + 1; j < len(people); j++ {
+			if err := queries.CreateExpenseFriendship(ctx, sqlc.CreateExpenseFriendshipParams{
+				Column1: pgtypeUUID(people[i]),
+				Column2: pgtypeUUID(people[j]),
+			}); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+func instanceFromTemplate(template domainexpense.Expense, input domainexpense.Instance) (domainexpense.Expense, error) {
+	instance := template
+	instance.ID = input.ID
+	instance.Date = time.Date(input.Date.Year(), input.Date.Month(), input.Date.Day(), 0, 0, 0, 0, time.UTC)
+	instance.RecurringScheduleID = input.RecurringScheduleID
+	instance.Repeat = domainexpense.RepeatNone
+	instance.ReceiptPath = ""
+	instance.ReceiptContentType = ""
+	instance.GroupName = ""
+	instance.CommentCount = 0
+	instance.MyEffectMinor = 0
+	instance.DeletedAt = time.Time{}
+	instance.CreatedBy = domainuser.User{ID: input.ActorUserID}
+	instance.UpdatedBy = domainuser.User{ID: input.ActorUserID}
+	instance.CreatedAt = input.CreatedAt
+	instance.UpdatedAt = input.CreatedAt
+	instance.Payers = append([]domainexpense.Payer(nil), template.Payers...)
+	instance.Shares = append([]domainexpense.Share(nil), template.Shares...)
+	instance.Items = make([]domainexpense.Item, 0, len(template.Items))
+	for _, item := range template.Items {
+		itemID, err := uuid.NewV7()
+		if err != nil {
+			return domainexpense.Expense{}, err
+		}
+		copied := item
+		copied.ID = itemID
+		copied.People = append([]domainuser.User(nil), item.People...)
+		instance.Items = append(instance.Items, copied)
+	}
+
+	return instance, nil
+}
+
+const defaultListLimit = 50

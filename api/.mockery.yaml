@@ -21,3 +21,41 @@ packages:
     config: { all: true }
   github.com/pl3lee/chipin/api/internal/service/auth:
     config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/activity:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/friends:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/groups:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/invites:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/people:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/reminders:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/activity:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/group:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/people:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/expenses:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/payments:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/recurring:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/expense:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/recurring:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/balances:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/insights:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/fx:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/balance:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/insights:
+    config: { all: true }
