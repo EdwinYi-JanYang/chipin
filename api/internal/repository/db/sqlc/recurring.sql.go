@@ -263,6 +263,29 @@ func (q *Queries) LockDueRecurringSchedule(ctx context.Context, nextDate time.Ti
 	return i, err
 }
 
+const lockRecurringSchedule = `-- name: LockRecurringSchedule :one
+SELECT id, template_expense_id, frequency, next_date, created_by_user_id, created_at, stopped_at FROM recurring_schedules
+WHERE id = $1 AND stopped_at IS NULL
+FOR UPDATE
+`
+
+// An edit holds the row the runner locks, so it reads the latest instance and
+// writes next_date only after any run in flight has committed.
+func (q *Queries) LockRecurringSchedule(ctx context.Context, id pgtype.UUID) (RecurringSchedule, error) {
+	row := q.db.QueryRow(ctx, lockRecurringSchedule, id)
+	var i RecurringSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.TemplateExpenseID,
+		&i.Frequency,
+		&i.NextDate,
+		&i.CreatedByUserID,
+		&i.CreatedAt,
+		&i.StoppedAt,
+	)
+	return i, err
+}
+
 const stopRecurringSchedule = `-- name: StopRecurringSchedule :one
 UPDATE recurring_schedules
 SET stopped_at = $2

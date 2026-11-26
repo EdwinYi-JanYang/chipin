@@ -315,6 +315,76 @@ func TestUpdateExpenseDoesNotReplayCaughtUpPeriods(t *testing.T) {
 	}
 }
 
+func TestUpdateExpenseRescheduleWaitsForACommittedRun(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	template := f.template(t)
+	template.Date = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	created := f.storeTemplate(t, template)
+	november := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+	schedule := f.schedule(t, created.ID, "monthly", november)
+
+	runner, err := f.pool.Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = runner.Rollback(ctx) }()
+	var lockedID pgtype.UUID
+	require.NoError(t, runner.QueryRow(ctx,
+		"SELECT id FROM recurring_schedules WHERE id = $1 FOR UPDATE", uuidValue(schedule.ID)).Scan(&lockedID))
+	_, err = runner.Exec(ctx, `
+INSERT INTO expenses (id, group_id, kind, description, category, currency, total_minor, split_method,
+                      extras_minor, expense_date, notes, recurring_schedule_id, created_by_user_id,
+                      updated_by_user_id, created_at, updated_at)
+SELECT $1, group_id, kind, description, category, currency, total_minor, split_method,
+       extras_minor, $2::date, notes, $3, created_by_user_id, updated_by_user_id, $4, $4
+FROM expenses
+WHERE id = $5`,
+		uuidValue(mustV7(t)), november, uuidValue(schedule.ID), timestamp(f.now), uuidValue(created.ID))
+	require.NoError(t, err)
+
+	moved := created
+	moved.Repeat = domainexpense.RepeatMonthly
+	moved.Date = time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC)
+	moved.UpdatedAt = f.now.Add(time.Hour)
+	record := domainactivity.NewActivity{
+		ID:          mustV7(t),
+		ActorUserID: f.alex.ID,
+		Kind:        domainactivity.KindExpenseUpdated,
+		GroupID:     f.groupID,
+		ExpenseID:   created.ID,
+		CreatedAt:   f.now.Add(time.Hour),
+	}
+
+	updated := make(chan error, 1)
+	go func() {
+		_, updateErr := f.expenses.UpdateExpense(context.Background(), moved, record)
+		updated <- updateErr
+	}()
+
+	select {
+	case updateErr := <-updated:
+		t.Fatalf("template update finished while the run held the schedule row: %v", updateErr)
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	require.NoError(t, runner.Commit(ctx))
+
+	select {
+	case updateErr := <-updated:
+		require.NoError(t, updateErr)
+	case <-time.After(5 * time.Second):
+		t.Fatal("template update did not finish after the run committed")
+	}
+
+	policy, err := f.queries.GetActiveRecurringScheduleByTemplate(ctx, uuidValue(created.ID))
+	require.NoError(t, err)
+	require.True(t, policy.NextDate.After(domainexpense.RepeatMonthly.Next(november)))
+	require.Equal(t, time.Date(2026, time.December, 2, 0, 0, 0, 0, time.UTC), policy.NextDate)
+	require.Equal(t, 1, countInstances(t, f.pool, schedule.ID))
+	require.Equal(t, 1, countInstanceDates(t, f.pool, schedule.ID))
+}
+
 func countInstances(t *testing.T, pool *pgxpool.Pool, scheduleID uuid.UUID) int {
 	t.Helper()
 

@@ -28,6 +28,13 @@ SET frequency = $2,
 WHERE id = $1 AND stopped_at IS NULL
 RETURNING *;
 
+-- name: LockRecurringSchedule :one
+-- An edit holds the row the runner locks, so it reads the latest instance and
+-- writes next_date only after any run in flight has committed.
+SELECT * FROM recurring_schedules
+WHERE id = $1 AND stopped_at IS NULL
+FOR UPDATE;
+
 -- name: LatestRecurringInstanceDate :one
 -- A rescheduled template must not replay a period that already has a copy, so
 -- the latest copy date is the floor for the new next_date. Deleted copies still

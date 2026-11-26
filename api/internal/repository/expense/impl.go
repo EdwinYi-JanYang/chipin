@@ -501,12 +501,19 @@ func rescheduleTemplate(ctx context.Context, queries *sqlc.Queries, input domain
 	if schedule.Frequency == string(input.Repeat) && previousDate.Equal(input.Date) {
 		return nil
 	}
-	nextDate, nextErr := nextUnplayedDate(ctx, queries, input, schedule.ID)
+	locked, lockErr := queries.LockRecurringSchedule(ctx, schedule.ID)
+	if errors.Is(lockErr, pgx.ErrNoRows) {
+		return nil
+	}
+	if lockErr != nil {
+		return fmt.Errorf("lock recurring schedule: %w", lockErr)
+	}
+	nextDate, nextErr := nextUnplayedDate(ctx, queries, input, locked.ID)
 	if nextErr != nil {
 		return nextErr
 	}
 	if _, err := queries.UpdateRecurringSchedule(ctx, sqlc.UpdateRecurringScheduleParams{
-		ID:        schedule.ID,
+		ID:        locked.ID,
 		Frequency: string(input.Repeat),
 		NextDate:  nextDate,
 	}); err != nil {
@@ -518,7 +525,9 @@ func rescheduleTemplate(ctx context.Context, queries *sqlc.Queries, input domain
 
 // nextUnplayedDate is the first occurrence after the template's new date that
 // the runner has not created yet. The latest copy, deleted or not, covers its
-// own period, so the next date has to land after the period that copy ends.
+// own period, so the next date has to land after the period that copy ends. It
+// reads after the caller locked the schedule, so a run that just committed is
+// seen.
 func nextUnplayedDate(ctx context.Context, queries *sqlc.Queries, input domainexpense.Expense, scheduleID pgtype.UUID) (time.Time, error) {
 	next := input.Repeat.Next(input.Date)
 	last, err := queries.LatestRecurringInstanceDate(ctx, sqlc.LatestRecurringInstanceDateParams{
