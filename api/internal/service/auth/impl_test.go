@@ -47,6 +47,23 @@ func TestAuthServiceImpl_LoginWithGoogle(t *testing.T) {
 			},
 		},
 		{
+			name:  "sign in without a verified email",
+			input: LoginWithGoogleInput{GoogleSubject: "google-sub", Name: "Person"},
+			setup: func(userRepository *UserRepositoryMock, sessionRepository *SessionRepositoryMock) {
+				userRepository.EXPECT().ResolveGoogleAccount(mock.Anything, mock.MatchedBy(func(input domainuser.User) bool {
+					return input.GoogleSubject == "google-sub" && input.Email == "" && input.Name == "Person"
+				})).Return(domainuser.User{ID: uuid.MustParse("0195df03-b401-7000-8000-000000000005")}, nil)
+				sessionRepository.EXPECT().CreateSession(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, input domainsession.Session) (domainsession.Session, error) {
+					return input, nil
+				})
+			},
+			assertion: func(t *testing.T, out LoginWithGoogleOutput, err error) {
+				require.NoError(t, err)
+				require.NotEmpty(t, out.SessionToken)
+				require.Equal(t, uuid.MustParse("0195df03-b401-7000-8000-000000000005"), out.User.ID)
+			},
+		},
+		{
 			name:  "existing user success",
 			input: LoginWithGoogleInput{GoogleSubject: "google-sub", Email: "billy@example.com", Name: "Billy"},
 			setup: func(userRepository *UserRepositoryMock, sessionRepository *SessionRepositoryMock) {

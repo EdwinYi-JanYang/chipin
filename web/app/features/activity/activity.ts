@@ -226,8 +226,8 @@ export const activityEffect = (
     currency,
     label: isPayment
       ? positive
-        ? "you received"
-        : "you paid"
+        ? "you paid"
+        : "you received"
       : positive
         ? "you lent"
         : "you borrowed",

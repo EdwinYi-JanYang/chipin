@@ -51,21 +51,6 @@ func (r *RecurringRepositoryImpl) GetActiveScheduleByTemplate(ctx context.Contex
 	return scheduleFromRow(row), nil
 }
 
-func (r *RecurringRepositoryImpl) UpdateScheduleFrequency(ctx context.Context, input domainexpense.ScheduleUpdate) (domainexpense.Schedule, error) {
-	row, err := r.queries.UpdateRecurringScheduleFrequency(ctx, sqlc.UpdateRecurringScheduleFrequencyParams{
-		ID:        pgtypeUUID(input.ID),
-		Frequency: string(input.Frequency),
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domainexpense.Schedule{}, fmt.Errorf("update recurring schedule: %w", domainexpense.ErrScheduleNotFound)
-	}
-	if err != nil {
-		return domainexpense.Schedule{}, fmt.Errorf("update recurring schedule: %w", err)
-	}
-
-	return scheduleFromRow(row), nil
-}
-
 func (r *RecurringRepositoryImpl) StopSchedule(ctx context.Context, input domainexpense.ScheduleStop) (domainexpense.Schedule, error) {
 	row, err := r.queries.StopRecurringSchedule(ctx, sqlc.StopRecurringScheduleParams{
 		ID:        pgtypeUUID(input.ID),
@@ -139,7 +124,8 @@ func (r *RecurringRepositoryImpl) GetScheduleForActor(ctx context.Context, actor
 
 // ProcessNextDue creates at most one due instance. The due schedule is locked
 // with FOR UPDATE SKIP LOCKED so two API replicas never create the same one;
-// the instance, the next_date advance and the activity commit together.
+// the instance, the next_date advance and the activity commit together. A
+// schedule whose template names someone who left the group is stopped instead.
 func (r *RecurringRepositoryImpl) ProcessNextDue(ctx context.Context, now time.Time) (bool, error) {
 	claimed := false
 
@@ -153,6 +139,17 @@ func (r *RecurringRepositoryImpl) ProcessNextDue(ctx context.Context, now time.T
 			return err
 		}
 		claimed = true
+		formerMember, memberErr := queries.TemplateHasFormerMember(ctx, row.TemplateExpenseID)
+		if memberErr != nil {
+			return memberErr
+		}
+		if formerMember {
+			_, stopErr := queries.StopRecurringSchedule(ctx, sqlc.StopRecurringScheduleParams{
+				ID:        row.ID,
+				StoppedAt: pgtypeTimestamptz(now),
+			})
+			return stopErr
+		}
 		instanceID, idErr := uuid.NewV7()
 		if idErr != nil {
 			return idErr

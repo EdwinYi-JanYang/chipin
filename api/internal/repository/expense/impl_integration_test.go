@@ -156,7 +156,7 @@ func TestCreateGroupExpense(t *testing.T) {
 	ctx := context.Background()
 	input := f.groupExpense(t, f.now, 8420, f.alex)
 
-	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	created, err := f.repository.CreateExpense(ctx, input, nil, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
 	require.NoError(t, err)
 
 	require.Equal(t, input.ID, created.ID)
@@ -177,6 +177,65 @@ func TestCreateGroupExpense(t *testing.T) {
 	require.ErrorIs(t, err, domainexpense.ErrExpenseNotFound)
 }
 
+func TestCreateRecurringExpenseStoresScheduleWithExpense(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.groupExpense(t, f.now, 8420, f.alex)
+	input.Repeat = domainexpense.RepeatMonthly
+	schedule := &domainexpense.ScheduleInput{
+		ID:                mustV7(t),
+		TemplateExpenseID: input.ID,
+		Frequency:         domainexpense.RepeatMonthly,
+		NextDate:          time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC),
+		CreatedByUserID:   f.alex.ID,
+		CreatedAt:         f.now,
+	}
+
+	created, err := f.repository.CreateExpense(ctx, input, schedule, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+	require.Equal(t, domainexpense.RepeatMonthly, created.Repeat)
+	require.Equal(t, schedule.ID, created.RecurringScheduleID)
+
+	var linked uuid.UUID
+	require.NoError(t, f.pool.QueryRow(ctx, "SELECT recurring_schedule_id FROM expenses WHERE id = $1", input.ID).Scan(&linked))
+	require.Equal(t, schedule.ID, linked)
+	require.Equal(t, time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC), readNextDate(t, f.pool, pgtypeUUID(schedule.ID)))
+}
+
+func TestCreateExpenseRollsBackWhenScheduleFails(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.groupExpense(t, f.now, 8420, f.alex)
+	input.Repeat = domainexpense.RepeatMonthly
+	schedule := &domainexpense.ScheduleInput{
+		ID:                mustV7(t),
+		TemplateExpenseID: input.ID,
+		Frequency:         "hourly",
+		NextDate:          f.now,
+		CreatedByUserID:   f.alex.ID,
+		CreatedAt:         f.now,
+	}
+
+	_, err := f.repository.CreateExpense(ctx, input, schedule, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.Error(t, err)
+
+	var expenses int
+	require.NoError(t, f.pool.QueryRow(ctx, "SELECT count(*) FROM expenses WHERE id = $1", input.ID).Scan(&expenses))
+	require.Zero(t, expenses)
+
+	var schedules int
+	require.NoError(t, f.pool.QueryRow(ctx, "SELECT count(*) FROM recurring_schedules WHERE id = $1", schedule.ID).Scan(&schedules))
+	require.Zero(t, schedules)
+
+	var activities int
+	require.NoError(t, f.pool.QueryRow(ctx, "SELECT count(*) FROM activities WHERE expense_id = $1", input.ID).Scan(&activities))
+	require.Zero(t, activities)
+}
+
 func TestCreateDirectExpenseBefriendsPeople(t *testing.T) {
 	t.Parallel()
 
@@ -187,7 +246,7 @@ func TestCreateDirectExpenseBefriendsPeople(t *testing.T) {
 	input.Payers[0].Person = f.alex
 	input.Shares = []domainexpense.Share{{Person: f.alex, OwedMinor: 1000}, {Person: f.grandma, OwedMinor: 1000}}
 
-	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, uuid.Nil, []uuid.UUID{f.grandma.ID}))
+	created, err := f.repository.CreateExpense(ctx, input, nil, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, uuid.Nil, []uuid.UUID{f.grandma.ID}))
 	require.NoError(t, err)
 	require.Equal(t, uuid.Nil, created.GroupID)
 	require.Equal(t, "", created.GroupName)
@@ -228,7 +287,7 @@ func TestListExpensesFiltersAndCursor(t *testing.T) {
 	for _, input := range []domainexpense.Expense{older, middle, newest, direct} {
 		groupID := input.GroupID
 		record := f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, groupID, []uuid.UUID{f.sam.ID})
-		_, err := f.repository.CreateExpense(ctx, input, record)
+		_, err := f.repository.CreateExpense(ctx, input, nil, record)
 		require.NoError(t, err)
 	}
 	_, err := f.repository.CreateComment(ctx, domainexpense.NewComment{
@@ -282,7 +341,7 @@ func TestUpdateExpenseReplacesRowsAndRecordsActivity(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	input := f.groupExpense(t, f.now, 8420, f.alex)
-	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	created, err := f.repository.CreateExpense(ctx, input, nil, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
 	require.NoError(t, err)
 
 	updated := created
@@ -315,13 +374,67 @@ func TestUpdateExpenseReplacesRowsAndRecordsActivity(t *testing.T) {
 	require.Equal(t, []string{"description", "amount", "payers", "split"}, activities[1].ChangedFields)
 }
 
+func TestUpdateExpenseReschedulesRecurringTemplate(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	template := f.groupExpense(t, f.now, 8420, f.alex)
+	created, err := f.repository.CreateExpense(ctx, template, nil, f.createActivity(t, domainactivity.KindExpenseCreated, template, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+
+	schedule, err := f.queries.CreateRecurringSchedule(ctx, sqlc.CreateRecurringScheduleParams{
+		ID:                pgtypeUUID(mustV7(t)),
+		TemplateExpenseID: pgtypeUUID(created.ID),
+		Frequency:         "monthly",
+		NextDate:          time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC),
+		CreatedByUserID:   pgtypeUUID(f.alex.ID),
+		CreatedAt:         pgtypeTimestamptz(f.now),
+	})
+	require.NoError(t, err)
+
+	renamed := created
+	renamed.Repeat = domainexpense.RepeatMonthly
+	renamed.Description = "Rent"
+	renamed.UpdatedAt = f.now.Add(time.Hour)
+	_, err = f.repository.UpdateExpense(ctx, renamed, f.createActivity(t, domainactivity.KindExpenseUpdated, renamed, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+	require.Equal(t, schedule.NextDate, readNextDate(t, f.pool, schedule.ID))
+
+	movedDate := created
+	movedDate.Repeat = domainexpense.RepeatMonthly
+	movedDate.Date = time.Date(2026, time.December, 5, 0, 0, 0, 0, time.UTC)
+	movedDate.UpdatedAt = f.now.Add(2 * time.Hour)
+	_, err = f.repository.UpdateExpense(ctx, movedDate, f.createActivity(t, domainactivity.KindExpenseUpdated, movedDate, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2027, time.January, 5, 0, 0, 0, 0, time.UTC), readNextDate(t, f.pool, schedule.ID))
+
+	weekly := movedDate
+	weekly.Repeat = domainexpense.RepeatWeekly
+	weekly.UpdatedAt = f.now.Add(3 * time.Hour)
+	updated, err := f.repository.UpdateExpense(ctx, weekly, f.createActivity(t, domainactivity.KindExpenseUpdated, weekly, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+	require.Equal(t, domainexpense.RepeatWeekly, updated.Repeat)
+	require.Equal(t, time.Date(2026, time.December, 12, 0, 0, 0, 0, time.UTC), readNextDate(t, f.pool, schedule.ID))
+}
+
+func readNextDate(t *testing.T, pool *pgxpool.Pool, scheduleID pgtype.UUID) time.Time {
+	t.Helper()
+
+	var next time.Time
+	require.NoError(t, pool.QueryRow(context.Background(),
+		"SELECT next_date FROM recurring_schedules WHERE id = $1", scheduleID).Scan(&next))
+
+	return next
+}
+
 func TestDeleteAndRestoreExpense(t *testing.T) {
 	t.Parallel()
 
 	f := newFixture(t)
 	ctx := context.Background()
 	input := f.groupExpense(t, f.now, 8420, f.alex)
-	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	created, err := f.repository.CreateExpense(ctx, input, nil, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
 	require.NoError(t, err)
 
 	deleted, err := f.repository.SetExpenseDeleted(ctx, domainexpense.Deletion{
@@ -354,7 +467,7 @@ func TestComments(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	input := f.groupExpense(t, f.now, 8420, f.alex)
-	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	created, err := f.repository.CreateExpense(ctx, input, nil, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
 	require.NoError(t, err)
 
 	commentID := mustV7(t)
@@ -389,7 +502,7 @@ func TestCreateInstanceTx(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	template := f.groupExpense(t, f.now, 8420, f.alex)
-	created, err := f.repository.CreateExpense(ctx, template, f.createActivity(t, domainactivity.KindExpenseCreated, template, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	created, err := f.repository.CreateExpense(ctx, template, nil, f.createActivity(t, domainactivity.KindExpenseCreated, template, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
 	require.NoError(t, err)
 
 	scheduleID := mustV7(t)
@@ -429,7 +542,7 @@ func TestListExpensesForActorByIDs(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	input := f.groupExpense(t, f.now, 8420, f.alex)
-	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	created, err := f.repository.CreateExpense(ctx, input, nil, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
 	require.NoError(t, err)
 
 	expenses, err := f.repository.ListExpensesForActorByIDs(ctx, f.sam.ID, []uuid.UUID{created.ID})

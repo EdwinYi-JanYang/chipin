@@ -246,16 +246,16 @@ describe("activityEffect", () => {
   it("reads payment effects as paid or received", () => {
     expect(
       activityEffect(
-        activity("payment_recorded", { my_effect_minor: -1000 }),
-        "USD"
-      )
-    ).toMatchObject({ label: "you paid" })
-    expect(
-      activityEffect(
         activity("payment_recorded", { my_effect_minor: 1000 }),
         "USD"
       )
-    ).toMatchObject({ label: "you received" })
+    ).toMatchObject({ amountMinor: 1000, label: "you paid" })
+    expect(
+      activityEffect(
+        activity("payment_recorded", { my_effect_minor: -1000 }),
+        "USD"
+      )
+    ).toMatchObject({ amountMinor: 1000, label: "you received" })
   })
 
   it("hides the effect of a deleted expense", () => {

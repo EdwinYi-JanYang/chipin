@@ -24,7 +24,9 @@ func NewUserRepository(queries *sqlc.Queries, transactor repositorydb.Transactor
 
 // ResolveGoogleAccount turns a Google identity into the person who owns it:
 // the user already linked to that subject, else the placeholder with that email
-// (claimed in place, so its id and ledger survive), else a new member.
+// (claimed in place, so its id and ledger survive), else a new member. An email
+// that already belongs to a member is never handed over: the new member is
+// created without one.
 func (r *UserRepositoryImpl) ResolveGoogleAccount(ctx context.Context, input domainuser.User) (domainuser.User, error) {
 	googleSubject := input.NormalizedGoogleSubject()
 	email := input.NormalizedEmail()
@@ -60,6 +62,13 @@ func (r *UserRepositoryImpl) ResolveGoogleAccount(ctx context.Context, input dom
 			if !errors.Is(claimErr, pgx.ErrNoRows) {
 				return claimErr
 			}
+			owner, ownerErr := queries.GetUserByEmail(ctx, pgtypeText(email))
+			if ownerErr != nil && !errors.Is(ownerErr, pgx.ErrNoRows) {
+				return ownerErr
+			}
+			if ownerErr == nil && owner.GoogleSubject.Valid {
+				email = ""
+			}
 		}
 
 		created, createErr := queries.CreateUser(ctx, sqlc.CreateUserParams{
@@ -81,8 +90,8 @@ func (r *UserRepositoryImpl) ResolveGoogleAccount(ctx context.Context, input dom
 		return nil
 	})
 	if txErr != nil {
-		if email != "" && isUniqueViolation(txErr) {
-			existing, findErr := r.queries.GetUserByEmail(ctx, pgtypeText(email))
+		if isUniqueViolation(txErr) {
+			existing, findErr := r.queries.GetUserByGoogleSubject(ctx, pgtypeText(googleSubject))
 			if findErr == nil {
 				return toDomainUser(existing.ID, existing.Email, existing.GoogleSubject, existing.Name, existing.AvatarUrl, existing.DefaultCurrency, existing.CreatedByUserID, existing.CreatedAt, existing.UpdatedAt), nil
 			}

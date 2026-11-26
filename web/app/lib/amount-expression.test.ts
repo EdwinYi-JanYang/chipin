@@ -74,6 +74,12 @@ describe("evaluateAmountExpression", () => {
     expect(errorOf("0")).toBe("not_positive")
     expect(errorOf("5-8")).toBe("not_positive")
     expect(errorOf("0.004")).toBe("not_positive")
+    expect(errorOf("10/-4")).toBe("not_positive")
+  })
+
+  it("normalizes the sign of a quotient", () => {
+    expect(amountOf("-10/-4")).toBe(250)
+    expect(amountOf("(-10)/-4")).toBe(250)
   })
 
   it("rejects amounts beyond a safe integer", () => {

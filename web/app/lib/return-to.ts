@@ -1,3 +1,11 @@
+// Browsers drop control characters and treat a backslash as a slash, so
+// "/\t/attacker.example" would become "//attacker.example".
+const hasUnsafeCharacter = (value: string) =>
+  [...value].some((character) => {
+    const code = character.codePointAt(0) ?? 0
+    return code < 0x20 || code === 0x7f || character === "\\"
+  })
+
 // Only same-origin, path-like return targets are honoured: anything else could
 // bounce a freshly signed-in person off-site.
 export const safeReturnToPath = (value: unknown): string | null => {
@@ -10,11 +18,7 @@ export const safeReturnToPath = (value: unknown): string | null => {
     return null
   }
 
-  if (
-    trimmed.includes("\\") ||
-    trimmed.includes("\n") ||
-    trimmed.includes("\r")
-  ) {
+  if (hasUnsafeCharacter(trimmed)) {
     return null
   }
 

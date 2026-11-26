@@ -386,6 +386,18 @@ func buildSplitExpense(
 		payerIDs = append(payerIDs, people[index])
 	}
 	if len(weights) == 0 {
+		// Every net is zero because each person paid their own share, so no
+		// net says who paid. Paying each person their equal part keeps every
+		// balance at zero.
+		for _, personID := range people {
+			weights = append(weights, domainsplit.Weight{
+				PersonID: domainsplit.PersonID(personID.String()),
+				Value:    new(big.Rat).SetInt64(1),
+			})
+			payerIDs = append(payerIDs, personID)
+		}
+	}
+	if len(weights) == 0 {
 		return domainexpense.Expense{}, &RowError{Line: line, Reason: "no one paid for this row"}
 	}
 	paid, err := domainsplit.Allocate(cost, weights)

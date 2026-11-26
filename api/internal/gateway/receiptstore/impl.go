@@ -19,9 +19,8 @@ import (
 const MaxBytes int64 = 10 << 20
 
 type SaveInput struct {
-	ExpenseID    uuid.UUID
-	PreviousPath string
-	Data         []byte
+	ExpenseID uuid.UUID
+	Data      []byte
 }
 
 type Saved struct {
@@ -37,8 +36,9 @@ func NewReceiptStore(dir string) *ReceiptStoreImpl {
 	return &ReceiptStoreImpl{dir: dir}
 }
 
-// Save sniffs the file type, writes the receipt as <expense id><extension>, and
-// removes the file it replaces.
+// Save sniffs the file type and writes the receipt to a path no other upload
+// uses, so the reference the database already holds keeps pointing at a file.
+// The caller deletes the file it replaces once the new reference is committed.
 func (s *ReceiptStoreImpl) Save(ctx context.Context, input SaveInput) (Saved, error) {
 	if len(input.Data) == 0 {
 		return Saved{}, fmt.Errorf("save receipt: %w", ErrEmpty)
@@ -53,14 +53,9 @@ func (s *ReceiptStoreImpl) Save(ctx context.Context, input SaveInput) (Saved, er
 	if err := os.MkdirAll(s.dir, 0o750); err != nil {
 		return Saved{}, fmt.Errorf("create upload dir: %w", err)
 	}
-	name := input.ExpenseID.String() + extension
+	name := input.ExpenseID.String() + "-" + uuid.NewString() + extension
 	if err := os.WriteFile(s.path(name), input.Data, 0o640); err != nil {
 		return Saved{}, fmt.Errorf("write receipt: %w", err)
-	}
-	if previous := strings.TrimSpace(input.PreviousPath); previous != "" && previous != name {
-		if err := s.Delete(ctx, previous); err != nil {
-			return Saved{}, err
-		}
 	}
 
 	return Saved{Path: name, ContentType: contentType}, nil

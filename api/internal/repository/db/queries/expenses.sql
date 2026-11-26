@@ -52,6 +52,11 @@ SET group_id = sqlc.arg(group_id),
 WHERE id = sqlc.arg(id)
 RETURNING *;
 
+-- name: SetExpenseRecurringSchedule :exec
+UPDATE expenses
+SET recurring_schedule_id = sqlc.arg(recurring_schedule_id)
+WHERE id = sqlc.arg(id);
+
 -- name: SetExpenseDeleted :one
 UPDATE expenses
 SET deleted_at = sqlc.arg(deleted_at),

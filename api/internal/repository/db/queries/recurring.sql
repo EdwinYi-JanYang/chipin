@@ -20,11 +20,31 @@ RETURNING *;
 SELECT * FROM recurring_schedules
 WHERE template_expense_id = $1 AND stopped_at IS NULL;
 
--- name: UpdateRecurringScheduleFrequency :one
+-- name: UpdateRecurringSchedule :one
+-- The template's date and repeat drive the schedule, so both move together.
 UPDATE recurring_schedules
-SET frequency = $2
+SET frequency = $2,
+    next_date = $3
 WHERE id = $1 AND stopped_at IS NULL
 RETURNING *;
+
+-- name: LockRecurringSchedule :one
+-- An edit holds the row the runner locks, so it reads the latest instance and
+-- writes next_date only after any run in flight has committed.
+SELECT * FROM recurring_schedules
+WHERE id = $1 AND stopped_at IS NULL
+FOR UPDATE;
+
+-- name: LatestRecurringInstanceDate :one
+-- A rescheduled template must not replay a period that already has a copy, so
+-- the latest copy date is the floor for the new next_date. Deleted copies still
+-- count: deleting one must not bring it back.
+SELECT expense_date
+FROM expenses
+WHERE recurring_schedule_id = sqlc.arg(recurring_schedule_id)
+  AND id <> sqlc.arg(template_expense_id)
+ORDER BY expense_date DESC
+LIMIT 1;
 
 -- name: StopRecurringSchedule :one
 UPDATE recurring_schedules
@@ -40,6 +60,34 @@ WHERE stopped_at IS NULL AND next_date <= $1
 ORDER BY next_date, id
 FOR UPDATE SKIP LOCKED
 LIMIT 1;
+
+-- name: TemplateHasFormerMember :one
+-- The runner copies the template's payers and participants, so a person who has
+-- since left the group must stop the schedule instead of being charged again.
+SELECT EXISTS (
+    SELECT 1
+    FROM expenses e
+    WHERE e.id = sqlc.arg(template_expense_id)
+      AND e.group_id IS NOT NULL
+      AND (
+          EXISTS (
+              SELECT 1
+              FROM expense_payers p
+              LEFT JOIN group_members gm
+                  ON gm.group_id = e.group_id AND gm.user_id = p.user_id
+              WHERE p.expense_id = e.id
+                AND (gm.user_id IS NULL OR gm.removed_at IS NOT NULL)
+          )
+          OR EXISTS (
+              SELECT 1
+              FROM expense_shares s
+              LEFT JOIN group_members gm
+                  ON gm.group_id = e.group_id AND gm.user_id = s.user_id
+              WHERE s.expense_id = e.id
+                AND (gm.user_id IS NULL OR gm.removed_at IS NOT NULL)
+          )
+      )
+);
 
 -- name: AdvanceRecurringSchedule :exec
 UPDATE recurring_schedules

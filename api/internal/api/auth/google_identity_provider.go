@@ -69,6 +69,9 @@ func (p *googleOAuthProvider) ExchangeIdentity(ctx context.Context, code string)
 	}
 
 	email, _ := payload.Claims["email"].(string)
+	if verified, _ := payload.Claims["email_verified"].(bool); !verified {
+		email = ""
+	}
 	name, _ := payload.Claims["name"].(string)
 	avatarURL, _ := payload.Claims["picture"].(string)
 	return googleIdentity{

@@ -1,8 +1,12 @@
 package expense_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -60,8 +64,8 @@ func TestCreateExpenseGroupExpense(t *testing.T) {
 
 	var gotExpense domainexpense.Expense
 	var gotActivity domainactivity.NewActivity
-	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
+	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ *domainexpense.ScheduleInput, record domainactivity.NewActivity) (domainexpense.Expense, error) {
 			gotExpense = input
 			gotActivity = record
 			created := input
@@ -107,8 +111,8 @@ func TestCreateExpenseGuessesCategory(t *testing.T) {
 
 	repository.EXPECT().ListPeopleByIDs(mock.Anything, mock.Anything).Return([]domainuser.User{alex, sam}, nil)
 	repository.EXPECT().ListGroupMemberIDs(mock.Anything, groupID).Return([]uuid.UUID{alex.ID, sam.ID}, nil)
-	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ domainactivity.NewActivity) (domainexpense.Expense, error) {
+	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ *domainexpense.ScheduleInput, _ domainactivity.NewActivity) (domainexpense.Expense, error) {
 			return input, nil
 		})
 
@@ -172,34 +176,32 @@ func TestCreateExpenseStartsRecurringSchedule(t *testing.T) {
 	t.Parallel()
 
 	repository := expenseservice.NewExpenseRepositoryMock(t)
-	schedules := expenseservice.NewScheduleRepositoryMock(t)
-	service := expenseservice.NewExpenseService(repository, schedules, expenseservice.NewReceiptStoreMock(t))
+	service := expenseservice.NewExpenseService(repository, expenseservice.NewScheduleRepositoryMock(t), expenseservice.NewReceiptStoreMock(t))
 
 	repository.EXPECT().ListPeopleByIDs(mock.Anything, mock.Anything).Return([]domainuser.User{alex, sam}, nil)
 	repository.EXPECT().ListGroupMemberIDs(mock.Anything, groupID).Return([]uuid.UUID{alex.ID, sam.ID}, nil)
-	created := domainexpense.Expense{ID: uuid.MustParse("0195df03-b401-7000-8000-000000008010"), GroupID: groupID, Description: "Rent", TotalMinor: 8420, Currency: "USD", Category: domaincategory.Rent, Date: date, Kind: domainexpense.KindExpense}
-	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything).Return(created, nil)
 
-	var gotSchedule domainexpense.ScheduleInput
-	schedules.EXPECT().CreateSchedule(mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, input domainexpense.ScheduleInput) (domainexpense.Schedule, error) {
-			gotSchedule = input
-			return domainexpense.Schedule{ID: input.ID, Frequency: input.Frequency, NextDate: input.NextDate}, nil
+	var gotSchedule *domainexpense.ScheduleInput
+	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, input domainexpense.Expense, schedule *domainexpense.ScheduleInput, _ domainactivity.NewActivity) (domainexpense.Expense, error) {
+			gotSchedule = schedule
+			created := input
+			created.Repeat = domainexpense.RepeatMonthly
+			created.RecurringScheduleID = schedule.ID
+
+			return created, nil
 		})
-	created.Repeat = domainexpense.RepeatMonthly
-	created.RecurringScheduleID = uuid.MustParse("0195df03-b401-7000-8000-000000008011")
-	schedules.EXPECT().GetActiveScheduleByTemplate(mock.Anything, created.ID).Return(domainexpense.Schedule{}, domainexpense.ErrScheduleNotFound)
-	repository.EXPECT().GetExpense(mock.Anything, domainexpense.GetInput{ActorUserID: alex.ID, ExpenseID: created.ID}).Return(created, nil)
 
 	input := equalSplitInput()
 	input.Repeat = domainexpense.RepeatMonthly
 	returned, err := service.CreateExpense(context.Background(), expenseservice.CreateExpenseInput{Actor: alex, Expense: input})
 	require.NoError(t, err)
-	require.Equal(t, domainexpense.RepeatMonthly, returned.Repeat)
-	require.Equal(t, created.ID, gotSchedule.TemplateExpenseID)
+	require.NotNil(t, gotSchedule)
+	require.Equal(t, returned.ID, gotSchedule.TemplateExpenseID)
 	require.Equal(t, domainexpense.RepeatMonthly, gotSchedule.Frequency)
 	require.Equal(t, time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC), gotSchedule.NextDate)
 	require.Equal(t, alex.ID, gotSchedule.CreatedByUserID)
+	require.Equal(t, gotSchedule.ID, returned.RecurringScheduleID)
 }
 
 func TestUpdateExpenseRecordsChangedFields(t *testing.T) {
@@ -330,8 +332,8 @@ func TestCreatePayment(t *testing.T) {
 
 	var gotExpense domainexpense.Expense
 	var gotActivity domainactivity.NewActivity
-	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
+	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ *domainexpense.ScheduleInput, record domainactivity.NewActivity) (domainexpense.Expense, error) {
 			gotExpense = input
 			gotActivity = record
 			return input, nil
@@ -446,15 +448,44 @@ func TestSetReceipt(t *testing.T) {
 	service := expenseservice.NewExpenseService(repository, expenseservice.NewScheduleRepositoryMock(t), receipts)
 	expenseID := uuid.MustParse("0195df03-b401-7000-8000-000000008070")
 	repository.EXPECT().GetExpense(mock.Anything, mock.Anything).Return(domainexpense.Expense{ID: expenseID, ReceiptPath: "old.png"}, nil)
-	receipts.EXPECT().Save(mock.Anything, receiptstore.SaveInput{ExpenseID: expenseID, PreviousPath: "old.png", Data: []byte("png")}).
-		Return(receiptstore.Saved{Path: expenseID.String() + ".png", ContentType: "image/png"}, nil)
+	receipts.EXPECT().Save(mock.Anything, receiptstore.SaveInput{ExpenseID: expenseID, Data: []byte("png")}).
+		Return(receiptstore.Saved{Path: expenseID.String() + "-new.png", ContentType: "image/png"}, nil)
 	repository.EXPECT().SetExpenseReceipt(mock.Anything, mock.MatchedBy(func(input domainexpense.ReceiptUpdate) bool {
-		return input.ExpenseID == expenseID && input.Path == expenseID.String()+".png" && input.ContentType == "image/png"
-	})).Return(domainexpense.Expense{ID: expenseID, ReceiptPath: expenseID.String() + ".png"}, nil)
+		return input.ExpenseID == expenseID && input.Path == expenseID.String()+"-new.png" && input.ContentType == "image/png"
+	})).Return(domainexpense.Expense{ID: expenseID, ReceiptPath: expenseID.String() + "-new.png"}, nil)
+	receipts.EXPECT().Delete(mock.Anything, "old.png").Return(nil)
 
 	updated, err := service.SetReceipt(context.Background(), expenseservice.SetReceiptInput{Actor: alex, ExpenseID: expenseID, Data: []byte("png")})
 	require.NoError(t, err)
 	require.True(t, updated.HasReceipt())
+}
+
+func TestSetReceiptKeepsPreviousFileWhenTheUpdateFails(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	receipts := receiptstore.NewReceiptStore(dir)
+	repository := expenseservice.NewExpenseRepositoryMock(t)
+	service := expenseservice.NewExpenseService(repository, expenseservice.NewScheduleRepositoryMock(t), receipts)
+	expenseID := uuid.MustParse("0195df03-b401-7000-8000-000000008072")
+	previousPath := expenseID.String() + "-previous.png"
+	png := append([]byte{0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a}, bytes.Repeat([]byte{0x00}, 32)...)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, previousPath), png, 0o640))
+
+	repository.EXPECT().GetExpense(mock.Anything, mock.Anything).
+		Return(domainexpense.Expense{ID: expenseID, ReceiptPath: previousPath, ReceiptContentType: "image/png"}, nil)
+	repository.EXPECT().SetExpenseReceipt(mock.Anything, mock.Anything).Return(domainexpense.Expense{}, errors.New("database is down"))
+
+	_, err := service.SetReceipt(context.Background(), expenseservice.SetReceiptInput{Actor: alex, ExpenseID: expenseID, Data: png})
+	require.ErrorContains(t, err, "database is down")
+
+	kept, readErr := os.ReadFile(filepath.Join(dir, previousPath))
+	require.NoError(t, readErr)
+	require.Equal(t, png, kept)
+
+	entries, readErr := os.ReadDir(dir)
+	require.NoError(t, readErr)
+	require.Len(t, entries, 1)
 }
 
 func TestSetReceiptRejectsUnsupportedFile(t *testing.T) {
@@ -521,7 +552,7 @@ func TestListExpensesLimits(t *testing.T) {
 	}
 }
 
-func TestUpdateExpenseChangesScheduleFrequency(t *testing.T) {
+func TestUpdateExpenseChangesRepeat(t *testing.T) {
 	t.Parallel()
 
 	repository := expenseservice.NewExpenseRepositoryMock(t)
@@ -547,13 +578,11 @@ func TestUpdateExpenseChangesScheduleFrequency(t *testing.T) {
 	repository.EXPECT().ListGroupMemberIDs(mock.Anything, groupID).Return([]uuid.UUID{alex.ID}, nil)
 	schedule := domainexpense.Schedule{ID: uuid.MustParse("0195df03-b401-7000-8000-000000008091"), Frequency: domainexpense.RepeatMonthly}
 	schedules.EXPECT().GetActiveScheduleByTemplate(mock.Anything, existing.ID).Return(schedule, nil)
-	schedules.EXPECT().UpdateScheduleFrequency(mock.Anything, domainexpense.ScheduleUpdate{ID: schedule.ID, Frequency: domainexpense.RepeatWeekly}).Return(schedule, nil)
 	repository.EXPECT().UpdateExpense(mock.Anything, mock.Anything, mock.Anything).
 		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ domainactivity.NewActivity) (domainexpense.Expense, error) {
 			input.Repeat = domainexpense.RepeatWeekly
 			return input, nil
 		})
-	repository.EXPECT().GetExpense(mock.Anything, domainexpense.GetInput{ActorUserID: alex.ID, ExpenseID: existing.ID}).Return(domainexpense.Expense{ID: existing.ID, Repeat: domainexpense.RepeatWeekly}, nil)
 
 	input := equalSplitInput()
 	input.GroupID = groupID

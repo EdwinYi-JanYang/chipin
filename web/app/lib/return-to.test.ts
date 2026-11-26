@@ -17,6 +17,14 @@ describe("safeReturnToPath", () => {
     expect(safeReturnToPath("/claim\nSet-Cookie: x=1")).toBeNull()
   })
 
+  it("rejects control characters that browsers strip", () => {
+    expect(safeReturnToPath("/\t/attacker.example")).toBeNull()
+    expect(safeReturnToPath("/\n/attacker.example")).toBeNull()
+    expect(safeReturnToPath("/\r/attacker.example")).toBeNull()
+    expect(safeReturnToPath("/app\u0000")).toBeNull()
+    expect(safeReturnToPath("/app\u007f")).toBeNull()
+  })
+
   it("rejects empty and non-string values", () => {
     expect(safeReturnToPath("")).toBeNull()
     expect(safeReturnToPath("   ")).toBeNull()

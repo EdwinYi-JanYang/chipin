@@ -45,7 +45,9 @@ func (s *AuthServiceImpl) LoginWithGoogle(ctx context.Context, input LoginWithGo
 	if googleSubject == "" {
 		return LoginWithGoogleOutput{}, fmt.Errorf("validate google subject: %w", domainuser.ErrInvalidGoogleSubject)
 	}
-	if email == "" || !strings.Contains(email, "@") {
+	// Google only proves the address when it is verified, so a sign-in may
+	// arrive without one; the account is then resolved by subject alone.
+	if email != "" && !strings.Contains(email, "@") {
 		return LoginWithGoogleOutput{}, fmt.Errorf("validate email: %w", domainuser.ErrInvalidEmail)
 	}
 

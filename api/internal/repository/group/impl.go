@@ -497,6 +497,12 @@ func (r *GroupRepositoryImpl) ClaimPlaceholder(ctx context.Context, input domain
 			return domaingroup.ErrClaimExpenseConflict
 		}
 
+		if err := queries.ReactivateClaimedGroupMemberships(ctx, sqlc.ReactivateClaimedGroupMembershipsParams{
+			ClaimerID:     pgtypeUUID(input.ClaimerID),
+			PlaceholderID: pgtypeUUID(input.PlaceholderID),
+		}); err != nil {
+			return err
+		}
 		if err := queries.MoveGroupMemberships(ctx, sqlc.MoveGroupMembershipsParams{
 			PlaceholderID: pgtypeUUID(input.PlaceholderID),
 			ClaimerID:     pgtypeUUID(input.ClaimerID),

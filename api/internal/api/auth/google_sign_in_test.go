@@ -89,6 +89,21 @@ func TestGoogleSignInCompletesTheOneTimeProtocol(t *testing.T) {
 	require.Equal(t, []string{"authorization-code"}, provider.exchangeCodes)
 }
 
+func TestGoogleSignInSignsInAnIdentityWithoutAVerifiedEmail(t *testing.T) {
+	t.Parallel()
+
+	provider := &googleProviderStub{configured: true, identity: googleIdentity{Subject: "google-subject", Name: "Person"}}
+	login := &googleLoginStub{output: authservice.LoginWithGoogleOutput{SessionToken: "session-token"}}
+	signIn := testGoogleSignIn(provider, login, newOAuthStateStore(time.Minute))
+	require.NotEmpty(t, signIn.Begin("web-state"))
+
+	target := signIn.Complete(t.Context(), googleSignInCallback{State: "oauth-state", Code: "authorization-code"})
+	parsedTarget, err := url.Parse(target)
+	require.NoError(t, err)
+	require.Equal(t, "session-token", parsedTarget.Query().Get("sessionToken"))
+	require.Equal(t, []authservice.LoginWithGoogleInput{{GoogleSubject: "google-subject", Name: "Person"}}, login.inputs)
+}
+
 func TestGoogleSignInRejectsExpiredStateBeforeProviderContact(t *testing.T) {
 	t.Parallel()
 
@@ -132,9 +147,6 @@ func TestGoogleSignInFailsClosedAtEveryProtocolBoundary(t *testing.T) {
 		}},
 		{name: "missing subject", callback: googleSignInCallback{State: "oauth-state", Code: "code"}, wantCalls: 1, configure: func(provider *googleProviderStub, _ *googleLoginStub) {
 			provider.identity.Email = "person@example.com"
-		}},
-		{name: "missing email", callback: googleSignInCallback{State: "oauth-state", Code: "code"}, wantCalls: 1, configure: func(provider *googleProviderStub, _ *googleLoginStub) {
-			provider.identity.Subject = "google-subject"
 		}},
 		{name: "application login failure", callback: googleSignInCallback{State: "oauth-state", Code: "code"}, wantCalls: 1, wantLogins: 1, configure: func(provider *googleProviderStub, login *googleLoginStub) {
 			provider.identity = googleIdentity{Subject: "google-subject", Email: "person@example.com"}

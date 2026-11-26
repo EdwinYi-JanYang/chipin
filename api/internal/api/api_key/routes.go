@@ -119,7 +119,7 @@ func (h Handler) createAPIKey(ctx context.Context, input *CreateAPIKeyInput) (*C
 		return nil, err
 	}
 	if err := sharedapi.ValidateStruct(input); err != nil {
-		return nil, sharedapi.BadRequest(sharedapi.ErrorKeyInvalidRequest, err.Error())
+		return nil, sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, err.Error())
 	}
 
 	result, createErr := h.authService.CreateAPIKey(ctx, authservice.CreateAPIKeyInput{
@@ -128,7 +128,7 @@ func (h Handler) createAPIKey(ctx context.Context, input *CreateAPIKeyInput) (*C
 	})
 	if createErr != nil {
 		if errors.Is(createErr, domainapikey.ErrInvalidAPIKeyName) {
-			return nil, sharedapi.BadRequest(sharedapi.ErrorKeyInvalidAPIKeyName, "invalid api key name")
+			return nil, sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidAPIKeyName, "invalid api key name")
 		}
 
 		return nil, sharedapi.InternalError(ctx, createErr)
@@ -169,12 +169,12 @@ func (h Handler) updateAPIKey(ctx context.Context, input *UpdateAPIKeyInput) (*U
 		return nil, err
 	}
 	if err := sharedapi.ValidateStruct(input); err != nil {
-		return nil, sharedapi.BadRequest(sharedapi.ErrorKeyInvalidRequest, err.Error())
+		return nil, sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, err.Error())
 	}
 
 	apiKeyID, err := uuid.Parse(input.APIKeyID)
 	if err != nil {
-		return nil, sharedapi.BadRequest(sharedapi.ErrorKeyInvalidRequest, "invalid api key id")
+		return nil, sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "invalid api key id")
 	}
 
 	result, updateErr := h.authService.UpdateAPIKeyName(ctx, authservice.UpdateAPIKeyNameInput{
@@ -184,7 +184,7 @@ func (h Handler) updateAPIKey(ctx context.Context, input *UpdateAPIKeyInput) (*U
 	})
 	if updateErr != nil {
 		if errors.Is(updateErr, domainapikey.ErrInvalidAPIKeyName) {
-			return nil, sharedapi.BadRequest(sharedapi.ErrorKeyInvalidAPIKeyName, "invalid api key name")
+			return nil, sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidAPIKeyName, "invalid api key name")
 		}
 		if errors.Is(updateErr, domainapikey.ErrAPIKeyNotFound) {
 			return nil, sharedapi.NotFound(sharedapi.ErrorKeyAPIKeyNotFound, "api key not found")
@@ -202,12 +202,12 @@ func (h Handler) deleteAPIKey(ctx context.Context, input *DeleteAPIKeyInput) (*D
 		return nil, err
 	}
 	if err := sharedapi.ValidateStruct(input); err != nil {
-		return nil, sharedapi.BadRequest(sharedapi.ErrorKeyInvalidRequest, err.Error())
+		return nil, sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, err.Error())
 	}
 
 	apiKeyID, err := uuid.Parse(input.APIKeyID)
 	if err != nil {
-		return nil, sharedapi.BadRequest(sharedapi.ErrorKeyInvalidRequest, "invalid api key id")
+		return nil, sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "invalid api key id")
 	}
 
 	_, revokeErr := h.authService.RevokeAPIKey(ctx, authservice.RevokeAPIKeyInput{

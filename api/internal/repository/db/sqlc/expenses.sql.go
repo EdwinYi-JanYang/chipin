@@ -1362,6 +1362,22 @@ func (q *Queries) SetExpenseReceipt(ctx context.Context, arg SetExpenseReceiptPa
 	return i, err
 }
 
+const setExpenseRecurringSchedule = `-- name: SetExpenseRecurringSchedule :exec
+UPDATE expenses
+SET recurring_schedule_id = $1
+WHERE id = $2
+`
+
+type SetExpenseRecurringScheduleParams struct {
+	RecurringScheduleID pgtype.UUID `json:"recurring_schedule_id"`
+	ID                  pgtype.UUID `json:"id"`
+}
+
+func (q *Queries) SetExpenseRecurringSchedule(ctx context.Context, arg SetExpenseRecurringScheduleParams) error {
+	_, err := q.db.Exec(ctx, setExpenseRecurringSchedule, arg.RecurringScheduleID, arg.ID)
+	return err
+}
+
 const updateExpense = `-- name: UpdateExpense :one
 UPDATE expenses
 SET group_id = $1,

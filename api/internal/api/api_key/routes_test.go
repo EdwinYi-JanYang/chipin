@@ -111,11 +111,29 @@ func TestAPIKeyRoutes_Errors(t *testing.T) {
 
 	handler := newAPIKeyHandler(t, authSvc)
 
-	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodPost, "/v1/auth/api-keys", map[string]string{"name": ""}, nil, apitest.WithHeader("Authorization", "Bearer session-token")), http.StatusBadRequest)
-	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodDelete, "/v1/auth/api-keys/not-a-uuid", nil, nil, apitest.WithHeader("Authorization", "Bearer session-token")), http.StatusBadRequest)
+	var blankNameBody sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodPost, "/v1/auth/api-keys", map[string]string{"name": ""}, &blankNameBody, apitest.WithHeader("Authorization", "Bearer session-token"))
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusUnprocessableEntity,
+		Title:  "Unprocessable Entity",
+		Detail: "validation failed: name failed notblank",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, blankNameBody))
+
+	var invalidIDBody sharedapi.ErrorModel
+	resp = apitest.DoJSON(t, handler, http.MethodDelete, "/v1/auth/api-keys/not-a-uuid", nil, &invalidIDBody, apitest.WithHeader("Authorization", "Bearer session-token"))
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusUnprocessableEntity,
+		Title:  "Unprocessable Entity",
+		Detail: "validation failed: APIKeyID failed uuid_rfc4122",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, invalidIDBody))
+
 	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodDelete, "/v1/auth/api-keys/0195df03-b401-7000-8000-000000007021", nil, nil, apitest.WithHeader("Authorization", "Bearer session-token")), http.StatusNotFound)
-	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodPatch, "/v1/auth/api-keys/not-a-uuid", map[string]string{"name": "Claude Desktop"}, nil, apitest.WithHeader("Authorization", "Bearer session-token")), http.StatusBadRequest)
-	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodPatch, "/v1/auth/api-keys/0195df03-b401-7000-8000-000000007021", map[string]string{"name": ""}, nil, apitest.WithHeader("Authorization", "Bearer session-token")), http.StatusBadRequest)
+	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodPatch, "/v1/auth/api-keys/not-a-uuid", map[string]string{"name": "Claude Desktop"}, nil, apitest.WithHeader("Authorization", "Bearer session-token")), http.StatusUnprocessableEntity)
+	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodPatch, "/v1/auth/api-keys/0195df03-b401-7000-8000-000000007021", map[string]string{"name": ""}, nil, apitest.WithHeader("Authorization", "Bearer session-token")), http.StatusUnprocessableEntity)
 	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodPatch, "/v1/auth/api-keys/0195df03-b401-7000-8000-000000007022", map[string]string{"name": "Missing Key"}, nil, apitest.WithHeader("Authorization", "Bearer session-token")), http.StatusNotFound)
 	apitest.AssertStatus(t, apitest.DoJSON(t, handler, http.MethodGet, "/v1/auth/api-keys", nil, nil), http.StatusUnauthorized)
 }

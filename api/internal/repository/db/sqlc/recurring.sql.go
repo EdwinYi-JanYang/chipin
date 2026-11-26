@@ -152,6 +152,30 @@ func (q *Queries) GetRecurringScheduleForActor(ctx context.Context, arg GetRecur
 	return i, err
 }
 
+const latestRecurringInstanceDate = `-- name: LatestRecurringInstanceDate :one
+SELECT expense_date
+FROM expenses
+WHERE recurring_schedule_id = $1
+  AND id <> $2
+ORDER BY expense_date DESC
+LIMIT 1
+`
+
+type LatestRecurringInstanceDateParams struct {
+	RecurringScheduleID pgtype.UUID `json:"recurring_schedule_id"`
+	TemplateExpenseID   pgtype.UUID `json:"template_expense_id"`
+}
+
+// A rescheduled template must not replay a period that already has a copy, so
+// the latest copy date is the floor for the new next_date. Deleted copies still
+// count: deleting one must not bring it back.
+func (q *Queries) LatestRecurringInstanceDate(ctx context.Context, arg LatestRecurringInstanceDateParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, latestRecurringInstanceDate, arg.RecurringScheduleID, arg.TemplateExpenseID)
+	var expense_date time.Time
+	err := row.Scan(&expense_date)
+	return expense_date, err
+}
+
 const listRecurringSchedulesForActor = `-- name: ListRecurringSchedulesForActor :many
 SELECT rs.id, rs.template_expense_id, rs.frequency, rs.next_date,
        rs.created_by_user_id, rs.created_at, rs.stopped_at
@@ -239,6 +263,29 @@ func (q *Queries) LockDueRecurringSchedule(ctx context.Context, nextDate time.Ti
 	return i, err
 }
 
+const lockRecurringSchedule = `-- name: LockRecurringSchedule :one
+SELECT id, template_expense_id, frequency, next_date, created_by_user_id, created_at, stopped_at FROM recurring_schedules
+WHERE id = $1 AND stopped_at IS NULL
+FOR UPDATE
+`
+
+// An edit holds the row the runner locks, so it reads the latest instance and
+// writes next_date only after any run in flight has committed.
+func (q *Queries) LockRecurringSchedule(ctx context.Context, id pgtype.UUID) (RecurringSchedule, error) {
+	row := q.db.QueryRow(ctx, lockRecurringSchedule, id)
+	var i RecurringSchedule
+	err := row.Scan(
+		&i.ID,
+		&i.TemplateExpenseID,
+		&i.Frequency,
+		&i.NextDate,
+		&i.CreatedByUserID,
+		&i.CreatedAt,
+		&i.StoppedAt,
+	)
+	return i, err
+}
+
 const stopRecurringSchedule = `-- name: StopRecurringSchedule :one
 UPDATE recurring_schedules
 SET stopped_at = $2
@@ -266,20 +313,59 @@ func (q *Queries) StopRecurringSchedule(ctx context.Context, arg StopRecurringSc
 	return i, err
 }
 
-const updateRecurringScheduleFrequency = `-- name: UpdateRecurringScheduleFrequency :one
+const templateHasFormerMember = `-- name: TemplateHasFormerMember :one
+SELECT EXISTS (
+    SELECT 1
+    FROM expenses e
+    WHERE e.id = $1
+      AND e.group_id IS NOT NULL
+      AND (
+          EXISTS (
+              SELECT 1
+              FROM expense_payers p
+              LEFT JOIN group_members gm
+                  ON gm.group_id = e.group_id AND gm.user_id = p.user_id
+              WHERE p.expense_id = e.id
+                AND (gm.user_id IS NULL OR gm.removed_at IS NOT NULL)
+          )
+          OR EXISTS (
+              SELECT 1
+              FROM expense_shares s
+              LEFT JOIN group_members gm
+                  ON gm.group_id = e.group_id AND gm.user_id = s.user_id
+              WHERE s.expense_id = e.id
+                AND (gm.user_id IS NULL OR gm.removed_at IS NOT NULL)
+          )
+      )
+)
+`
+
+// The runner copies the template's payers and participants, so a person who has
+// since left the group must stop the schedule instead of being charged again.
+func (q *Queries) TemplateHasFormerMember(ctx context.Context, templateExpenseID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, templateHasFormerMember, templateExpenseID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const updateRecurringSchedule = `-- name: UpdateRecurringSchedule :one
 UPDATE recurring_schedules
-SET frequency = $2
+SET frequency = $2,
+    next_date = $3
 WHERE id = $1 AND stopped_at IS NULL
 RETURNING id, template_expense_id, frequency, next_date, created_by_user_id, created_at, stopped_at
 `
 
-type UpdateRecurringScheduleFrequencyParams struct {
+type UpdateRecurringScheduleParams struct {
 	ID        pgtype.UUID `json:"id"`
 	Frequency string      `json:"frequency"`
+	NextDate  time.Time   `json:"next_date"`
 }
 
-func (q *Queries) UpdateRecurringScheduleFrequency(ctx context.Context, arg UpdateRecurringScheduleFrequencyParams) (RecurringSchedule, error) {
-	row := q.db.QueryRow(ctx, updateRecurringScheduleFrequency, arg.ID, arg.Frequency)
+// The template's date and repeat drive the schedule, so both move together.
+func (q *Queries) UpdateRecurringSchedule(ctx context.Context, arg UpdateRecurringScheduleParams) (RecurringSchedule, error) {
+	row := q.db.QueryRow(ctx, updateRecurringSchedule, arg.ID, arg.Frequency, arg.NextDate)
 	var i RecurringSchedule
 	err := row.Scan(
 		&i.ID,

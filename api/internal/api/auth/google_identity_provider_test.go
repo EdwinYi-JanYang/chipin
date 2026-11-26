@@ -23,9 +23,10 @@ func TestGoogleOAuthProviderExchangesAndProjectsValidatedIdentity(t *testing.T) 
 		return &idtoken.Payload{
 			Subject: "google-subject",
 			Claims: map[string]any{
-				"email":   "person@example.com",
-				"name":    "Person",
-				"picture": "https://images.example.test/person.png",
+				"email":          "person@example.com",
+				"email_verified": true,
+				"name":           "Person",
+				"picture":        "https://images.example.test/person.png",
 			},
 		}, nil
 	}
@@ -36,6 +37,37 @@ func TestGoogleOAuthProviderExchangesAndProjectsValidatedIdentity(t *testing.T) 
 		Subject: "google-subject", Email: "person@example.com",
 		Name: "Person", AvatarURL: "https://images.example.test/person.png",
 	}, identity)
+}
+
+func TestGoogleOAuthProviderIgnoresUnverifiedEmail(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		claims    map[string]any
+		wantEmail string
+	}{
+		{name: "verified", claims: map[string]any{"email": "person@example.com", "email_verified": true}, wantEmail: "person@example.com"},
+		{name: "unverified", claims: map[string]any{"email": "person@example.com", "email_verified": false}, wantEmail: ""},
+		{name: "absent", claims: map[string]any{"email": "person@example.com"}, wantEmail: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			server := googleTokenServer(t, http.StatusOK, `{"access_token":"access","token_type":"Bearer","id_token":"signed-id-token"}`)
+			provider := testGoogleOAuthProvider(server.URL)
+			provider.validateIDToken = func(context.Context, string, string) (*idtoken.Payload, error) {
+				return &idtoken.Payload{Subject: "google-subject", Claims: tt.claims}, nil
+			}
+
+			identity, err := provider.ExchangeIdentity(t.Context(), "authorization-code")
+			require.NoError(t, err)
+			require.Equal(t, "google-subject", identity.Subject)
+			require.Equal(t, tt.wantEmail, identity.Email)
+		})
+	}
 }
 
 func TestGoogleOAuthProviderRejectsInvalidTokenResponses(t *testing.T) {

@@ -125,8 +125,8 @@ func (_c *ExpenseRepositoryMock_CreateComment_Call) RunAndReturn(run func(ctx co
 }
 
 // CreateExpense provides a mock function for the type ExpenseRepositoryMock
-func (_mock *ExpenseRepositoryMock) CreateExpense(ctx context.Context, input expense.Expense, record activity.NewActivity) (expense.Expense, error) {
-	ret := _mock.Called(ctx, input, record)
+func (_mock *ExpenseRepositoryMock) CreateExpense(ctx context.Context, input expense.Expense, schedule *expense.ScheduleInput, record activity.NewActivity) (expense.Expense, error) {
+	ret := _mock.Called(ctx, input, schedule, record)
 
 	if len(ret) == 0 {
 		panic("no return value specified for CreateExpense")
@@ -134,16 +134,16 @@ func (_mock *ExpenseRepositoryMock) CreateExpense(ctx context.Context, input exp
 
 	var r0 expense.Expense
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, expense.Expense, activity.NewActivity) (expense.Expense, error)); ok {
-		return returnFunc(ctx, input, record)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, expense.Expense, *expense.ScheduleInput, activity.NewActivity) (expense.Expense, error)); ok {
+		return returnFunc(ctx, input, schedule, record)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, expense.Expense, activity.NewActivity) expense.Expense); ok {
-		r0 = returnFunc(ctx, input, record)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, expense.Expense, *expense.ScheduleInput, activity.NewActivity) expense.Expense); ok {
+		r0 = returnFunc(ctx, input, schedule, record)
 	} else {
 		r0 = ret.Get(0).(expense.Expense)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, expense.Expense, activity.NewActivity) error); ok {
-		r1 = returnFunc(ctx, input, record)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, expense.Expense, *expense.ScheduleInput, activity.NewActivity) error); ok {
+		r1 = returnFunc(ctx, input, schedule, record)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -158,12 +158,13 @@ type ExpenseRepositoryMock_CreateExpense_Call struct {
 // CreateExpense is a helper method to define mock.On call
 //   - ctx context.Context
 //   - input expense.Expense
+//   - schedule *expense.ScheduleInput
 //   - record activity.NewActivity
-func (_e *ExpenseRepositoryMock_Expecter) CreateExpense(ctx any, input any, record any) *ExpenseRepositoryMock_CreateExpense_Call {
-	return &ExpenseRepositoryMock_CreateExpense_Call{Call: _e.mock.On("CreateExpense", ctx, input, record)}
+func (_e *ExpenseRepositoryMock_Expecter) CreateExpense(ctx any, input any, schedule any, record any) *ExpenseRepositoryMock_CreateExpense_Call {
+	return &ExpenseRepositoryMock_CreateExpense_Call{Call: _e.mock.On("CreateExpense", ctx, input, schedule, record)}
 }
 
-func (_c *ExpenseRepositoryMock_CreateExpense_Call) Run(run func(ctx context.Context, input expense.Expense, record activity.NewActivity)) *ExpenseRepositoryMock_CreateExpense_Call {
+func (_c *ExpenseRepositoryMock_CreateExpense_Call) Run(run func(ctx context.Context, input expense.Expense, schedule *expense.ScheduleInput, record activity.NewActivity)) *ExpenseRepositoryMock_CreateExpense_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -173,14 +174,19 @@ func (_c *ExpenseRepositoryMock_CreateExpense_Call) Run(run func(ctx context.Con
 		if args[1] != nil {
 			arg1 = args[1].(expense.Expense)
 		}
-		var arg2 activity.NewActivity
+		var arg2 *expense.ScheduleInput
 		if args[2] != nil {
-			arg2 = args[2].(activity.NewActivity)
+			arg2 = args[2].(*expense.ScheduleInput)
+		}
+		var arg3 activity.NewActivity
+		if args[3] != nil {
+			arg3 = args[3].(activity.NewActivity)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -191,7 +197,7 @@ func (_c *ExpenseRepositoryMock_CreateExpense_Call) Return(expense1 expense.Expe
 	return _c
 }
 
-func (_c *ExpenseRepositoryMock_CreateExpense_Call) RunAndReturn(run func(ctx context.Context, input expense.Expense, record activity.NewActivity) (expense.Expense, error)) *ExpenseRepositoryMock_CreateExpense_Call {
+func (_c *ExpenseRepositoryMock_CreateExpense_Call) RunAndReturn(run func(ctx context.Context, input expense.Expense, schedule *expense.ScheduleInput, record activity.NewActivity) (expense.Expense, error)) *ExpenseRepositoryMock_CreateExpense_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1101,72 +1107,6 @@ func (_c *ScheduleRepositoryMock_StopSchedule_Call) Return(schedule expense.Sche
 }
 
 func (_c *ScheduleRepositoryMock_StopSchedule_Call) RunAndReturn(run func(ctx context.Context, input expense.ScheduleStop) (expense.Schedule, error)) *ScheduleRepositoryMock_StopSchedule_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// UpdateScheduleFrequency provides a mock function for the type ScheduleRepositoryMock
-func (_mock *ScheduleRepositoryMock) UpdateScheduleFrequency(ctx context.Context, input expense.ScheduleUpdate) (expense.Schedule, error) {
-	ret := _mock.Called(ctx, input)
-
-	if len(ret) == 0 {
-		panic("no return value specified for UpdateScheduleFrequency")
-	}
-
-	var r0 expense.Schedule
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, expense.ScheduleUpdate) (expense.Schedule, error)); ok {
-		return returnFunc(ctx, input)
-	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, expense.ScheduleUpdate) expense.Schedule); ok {
-		r0 = returnFunc(ctx, input)
-	} else {
-		r0 = ret.Get(0).(expense.Schedule)
-	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, expense.ScheduleUpdate) error); ok {
-		r1 = returnFunc(ctx, input)
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// ScheduleRepositoryMock_UpdateScheduleFrequency_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UpdateScheduleFrequency'
-type ScheduleRepositoryMock_UpdateScheduleFrequency_Call struct {
-	*mock.Call
-}
-
-// UpdateScheduleFrequency is a helper method to define mock.On call
-//   - ctx context.Context
-//   - input expense.ScheduleUpdate
-func (_e *ScheduleRepositoryMock_Expecter) UpdateScheduleFrequency(ctx any, input any) *ScheduleRepositoryMock_UpdateScheduleFrequency_Call {
-	return &ScheduleRepositoryMock_UpdateScheduleFrequency_Call{Call: _e.mock.On("UpdateScheduleFrequency", ctx, input)}
-}
-
-func (_c *ScheduleRepositoryMock_UpdateScheduleFrequency_Call) Run(run func(ctx context.Context, input expense.ScheduleUpdate)) *ScheduleRepositoryMock_UpdateScheduleFrequency_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 context.Context
-		if args[0] != nil {
-			arg0 = args[0].(context.Context)
-		}
-		var arg1 expense.ScheduleUpdate
-		if args[1] != nil {
-			arg1 = args[1].(expense.ScheduleUpdate)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *ScheduleRepositoryMock_UpdateScheduleFrequency_Call) Return(schedule expense.Schedule, err error) *ScheduleRepositoryMock_UpdateScheduleFrequency_Call {
-	_c.Call.Return(schedule, err)
-	return _c
-}
-
-func (_c *ScheduleRepositoryMock_UpdateScheduleFrequency_Call) RunAndReturn(run func(ctx context.Context, input expense.ScheduleUpdate) (expense.Schedule, error)) *ScheduleRepositoryMock_UpdateScheduleFrequency_Call {
 	_c.Call.Return(run)
 	return _c
 }

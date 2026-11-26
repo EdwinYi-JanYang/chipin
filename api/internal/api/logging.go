@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -133,20 +134,23 @@ func (r *responseRecorder) capture(body []byte) {
 	r.body.Write(body)
 }
 
+// replayBody gives the handler the bytes the logger read plus the rest of the
+// stream, and still closes the underlying request body.
+type replayBody struct {
+	io.Reader
+	io.Closer
+}
+
 func captureRequestBody(r *http.Request) ([]byte, bool) {
 	if r.Body == nil || r.Body == http.NoBody {
 		return nil, false
 	}
 
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		return capturedLogBody(body)
-	}
+	body := r.Body
+	captured, _ := io.ReadAll(io.LimitReader(body, logBodyLimit+1))
+	r.Body = &replayBody{Reader: io.MultiReader(bytes.NewReader(captured), body), Closer: body}
 
-	_ = r.Body.Close()
-	r.Body = io.NopCloser(bytes.NewReader(body))
-	return capturedLogBody(body)
+	return capturedLogBody(captured)
 }
 
 func capturedLogBody(body []byte) ([]byte, bool) {
@@ -171,9 +175,14 @@ func normalizeLogBody(contentType string, body []byte) any {
 		return redactValue(parsed)
 	}
 
+	mediaType, _, mediaErr := mime.ParseMediaType(contentType)
+	if mediaErr != nil || mediaType == "" || isJSONLogMediaType(mediaType) {
+		return unparsedLogBody(len(body))
+	}
+
 	// OAuth token requests post form-encoded secrets (claim_token), so redact
 	// them by key instead of logging the body verbatim.
-	if mediaType, _, err := mime.ParseMediaType(contentType); err == nil && mediaType == "application/x-www-form-urlencoded" {
+	if mediaType == "application/x-www-form-urlencoded" {
 		return redactFormBody(body)
 	}
 
@@ -183,10 +192,20 @@ func normalizeLogBody(contentType string, body []byte) any {
 	return string(bytes.ToValidUTF8(body, []byte("\uFFFD")))
 }
 
+func isJSONLogMediaType(mediaType string) bool {
+	return mediaType == "application/json" || strings.HasSuffix(mediaType, "+json")
+}
+
+// unparsedLogBody stands in for a body that could not be parsed, so text that
+// structured redaction would have removed never reaches the log.
+func unparsedLogBody(size int) string {
+	return fmt.Sprintf("[unparsed body omitted, %d bytes]", size)
+}
+
 func redactFormBody(body []byte) any {
 	values, err := url.ParseQuery(string(body))
 	if err != nil {
-		return redactedLogValue
+		return unparsedLogBody(len(body))
 	}
 
 	redacted := make(map[string]string, len(values))
