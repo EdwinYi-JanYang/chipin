@@ -21,7 +21,15 @@ import {
 import { useTheme } from "next-themes"
 import { type ReactNode, useState } from "react"
 import type { LoaderFunctionArgs } from "react-router"
-import { data, Form, Link, NavLink, Outlet, useLoaderData } from "react-router"
+import {
+  data,
+  Form,
+  Link,
+  NavLink,
+  Outlet,
+  useLoaderData,
+  useLocation,
+} from "react-router"
 
 import { PersonAvatar } from "~/components/person-avatar"
 import { ShortcutsDialog } from "~/components/shortcuts-dialog"
@@ -41,11 +49,17 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu"
 import { Sheet, SheetContent, SheetTitle } from "~/components/ui/sheet"
+import { ExpenseDetailSheetHost } from "~/features/expense-detail/expense-detail-sheet"
 import {
   ExpenseEditorProvider,
   useExpenseEditor,
 } from "~/features/expense-editor/editor-context"
-import { getShellData } from "~/features/shell/fixtures"
+import { AddFriendDialog } from "~/features/people/add-friend-dialog"
+import {
+  SettleUpProvider,
+  useSettleUp,
+} from "~/features/settle-up/settle-up-context"
+import { loadShellSnapshot } from "~/features/shell/loader.server"
 import {
   balanceTone,
   type ShellBalance,
@@ -55,6 +69,8 @@ import {
   type ShellMe,
   shellBalanceCaption,
 } from "~/features/shell/shell-data"
+import { useGotoHotkeys } from "~/features/shell/shell-hotkeys"
+import { useShellData } from "~/features/shell/use-shell"
 import { useHotkeys } from "~/hooks/use-hotkeys"
 import { requireUser } from "~/lib/auth.server"
 import { formatMoney } from "~/lib/money"
@@ -62,14 +78,9 @@ import { cn } from "~/lib/utils"
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { headers, user } = await requireUser(request)
-  const shell = await getShellData({
-    defaultCurrency: user.default_currency,
-    email: user.email,
-    id: user.id,
-    name: user.name,
-  })
+  const snapshot = await loadShellSnapshot(request)
 
-  return data({ shell, user }, { headers })
+  return data({ me: user, snapshot }, { headers })
 }
 
 type ShellNavigationItem = {
@@ -218,6 +229,27 @@ function SidebarActionLink({
   )
 }
 
+function SidebarActionButton({
+  icon: Icon,
+  label,
+  onClick,
+}: {
+  icon: LucideIcon
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sidebar-foreground/60 text-sm transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-accent-foreground"
+      onClick={onClick}
+      type="button"
+    >
+      <Icon className="size-4" />
+      {label}
+    </button>
+  )
+}
+
 function AccountMenu({ me }: { me: ShellMe }) {
   const { setTheme, theme } = useTheme()
 
@@ -305,6 +337,7 @@ function SidebarPanel({
   shell: ShellData
 }) {
   const { openExpenseEditor } = useExpenseEditor()
+  const [addFriendOpen, setAddFriendOpen] = useState(false)
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -385,11 +418,13 @@ function SidebarPanel({
               onNavigate={onNavigate}
             />
           ))}
-          <SidebarActionLink
+          <SidebarActionButton
             icon={Plus}
             label="Add friend"
-            onNavigate={onNavigate}
-            to="/app/friends/new"
+            onClick={() => {
+              onNavigate?.()
+              setAddFriendOpen(true)
+            }}
           />
         </SidebarSection>
       </nav>
@@ -397,6 +432,8 @@ function SidebarPanel({
       <div className="shrink-0 border-sidebar-border border-t p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <AccountMenu me={shell.me} />
       </div>
+
+      <AddFriendDialog onOpenChange={setAddFriendOpen} open={addFriendOpen} />
     </div>
   )
 }
@@ -475,10 +512,37 @@ function ShellFrame({
   const [mobileOpen, setMobileOpen] = useState(false)
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const { openExpenseEditor } = useExpenseEditor()
+  const { open: openSettleUp } = useSettleUp()
+  const location = useLocation()
+  const pageContext = (() => {
+    const group = /^\/app\/groups\/([^/]+)/.exec(location.pathname)
+    if (group?.[1]) {
+      return { groupId: group[1] }
+    }
+    const friend = /^\/app\/friends\/([^/]+)/.exec(location.pathname)
+    if (friend?.[1]) {
+      return { personIds: [friend[1]] }
+    }
+    return {}
+  })()
+
+  useGotoHotkeys(() =>
+    openSettleUp({
+      groupId: pageContext.groupId,
+      personId: pageContext.personIds?.[0],
+    })
+  )
 
   useHotkeys({
     "?": () => setShortcutsOpen(true),
-    n: () => openExpenseEditor(),
+    "/": () => {
+      const search = document.querySelector<HTMLInputElement>(
+        "[data-search-input]"
+      )
+      search?.focus()
+      search?.select()
+    },
+    n: () => openExpenseEditor(pageContext),
   })
 
   return (
@@ -528,7 +592,10 @@ export function AppShell({
 }) {
   return (
     <ExpenseEditorProvider>
-      <ShellFrame shell={shell}>{children}</ShellFrame>
+      <SettleUpProvider>
+        <ShellFrame shell={shell}>{children}</ShellFrame>
+        <ExpenseDetailSheetHost />
+      </SettleUpProvider>
     </ExpenseEditorProvider>
   )
 }
@@ -538,7 +605,16 @@ export type AppShellContext = {
 }
 
 export default function AppLayout() {
-  const { shell } = useLoaderData<typeof loader>()
+  const { me, snapshot } = useLoaderData<typeof loader>()
+  const shell = useShellData(
+    {
+      defaultCurrency: me.default_currency,
+      email: me.email,
+      id: me.id,
+      name: me.name,
+    },
+    snapshot
+  )
 
   return (
     <AppShell shell={shell}>

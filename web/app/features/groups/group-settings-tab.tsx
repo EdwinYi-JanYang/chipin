@@ -1,0 +1,690 @@
+import { useQueryClient } from "@tanstack/react-query"
+import {
+  Archive,
+  Copy,
+  RotateCw,
+  Trash2,
+  TriangleAlert,
+  Undo2,
+} from "lucide-react"
+import { type ReactNode, useState } from "react"
+import { useNavigate } from "react-router"
+import { toast } from "sonner"
+
+import { PersonAvatar } from "~/components/person-avatar"
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog"
+import { Button } from "~/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card"
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "~/components/ui/field"
+import { Input } from "~/components/ui/input"
+import { Switch } from "~/components/ui/switch"
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group"
+import { CurrencyCombobox } from "~/features/settings/currency-combobox"
+import {
+  useDeleteV1GroupsByGroupId,
+  usePatchV1GroupsByGroupId,
+  usePostV1GroupsByGroupIdInviteRotate,
+} from "~/generated/api/client"
+import type { GroupBody } from "~/generated/api/model"
+
+import {
+  formatPercent,
+  isEqualSplit,
+  parseWeight,
+  weightPreview,
+  weightsDiffer,
+  weightsFromMembers,
+} from "./default-split"
+import { groupErrorMessage } from "./group-error"
+import { GROUP_KINDS, type GroupKind } from "./group-kind"
+import { copyToClipboard } from "./group-links"
+import { GroupMembersCard } from "./group-members-card"
+import { useGroupArchive } from "./use-group-archive"
+
+export type GroupSettingsTabProps = {
+  group: GroupBody
+  meId: string
+}
+
+function SettingsCard({
+  action,
+  children,
+  description,
+  title,
+}: {
+  action?: ReactNode
+  children: ReactNode
+  description: string
+  title: string
+}) {
+  return (
+    <Card className="gap-4 py-5">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>{title}</CardTitle>
+          {action}
+        </div>
+        <CardDescription>{description}</CardDescription>
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </Card>
+  )
+}
+
+function GroupDetailsCard({ group }: { group: GroupBody }) {
+  const queryClient = useQueryClient()
+  const update = usePatchV1GroupsByGroupId()
+  const [name, setName] = useState(group.name)
+  const [kind, setKind] = useState<GroupKind>(
+    GROUP_KINDS.some((entry) => entry.id === group.kind)
+      ? (group.kind as GroupKind)
+      : "other"
+  )
+  const [currency, setCurrency] = useState(group.default_currency)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const isDirty =
+    name.trim() !== group.name ||
+    kind !== group.kind ||
+    currency !== group.default_currency
+
+  const save = async () => {
+    const trimmed = name.trim()
+    if (trimmed.length === 0) {
+      setNameError("Give the group a name.")
+      return
+    }
+    if (trimmed.length > 80) {
+      setNameError("Keep the name under 80 characters.")
+      return
+    }
+
+    setFormError(null)
+    try {
+      await update.mutateAsync({
+        data: { default_currency: currency, kind, name: trimmed },
+        groupId: group.id,
+      })
+      await queryClient.invalidateQueries()
+      toast.success("Group updated.")
+    } catch (error) {
+      setFormError(groupErrorMessage(error))
+    }
+  }
+
+  return (
+    <SettingsCard
+      description="The name, kind and default currency every new expense starts with."
+      title="Group details"
+    >
+      <form
+        className="grid max-w-md gap-4"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void save()
+        }}
+      >
+        <Field data-invalid={Boolean(nameError)}>
+          <FieldLabel htmlFor="group-name">Name</FieldLabel>
+          <Input
+            aria-invalid={Boolean(nameError)}
+            id="group-name"
+            maxLength={80}
+            onChange={(event) => {
+              setName(event.target.value)
+              setNameError(null)
+            }}
+            value={name}
+          />
+          {nameError ? <FieldError>{nameError}</FieldError> : null}
+        </Field>
+
+        <Field>
+          <FieldLabel>Kind</FieldLabel>
+          <ToggleGroup
+            className="grid w-full grid-cols-2 gap-1 sm:w-fit sm:grid-cols-4"
+            onValueChange={(value) => {
+              const next = value[0]
+              if (next && GROUP_KINDS.some((entry) => entry.id === next)) {
+                setKind(next as GroupKind)
+              }
+            }}
+            value={[kind]}
+          >
+            {GROUP_KINDS.map((entry) => (
+              <ToggleGroupItem
+                className="px-3 text-xs"
+                key={entry.id}
+                value={entry.id}
+              >
+                <entry.icon />
+                {entry.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </Field>
+
+        <Field>
+          <FieldLabel>Default currency</FieldLabel>
+          <CurrencyCombobox
+            disabled={update.isPending}
+            onChange={setCurrency}
+            value={currency}
+          />
+          <FieldDescription>
+            Balances in other currencies stay in their own currency.
+          </FieldDescription>
+        </Field>
+
+        {formError ? (
+          <Alert variant="destructive">
+            <AlertDescription>{formError}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        <div className="flex items-center gap-3">
+          <Button
+            disabled={!isDirty || update.isPending}
+            type="submit"
+            variant={isDirty ? "default" : "secondary"}
+          >
+            {update.isPending ? "Saving..." : "Save changes"}
+          </Button>
+          {!isDirty ? (
+            <span className="text-muted-foreground text-xs">
+              Everything is saved.
+            </span>
+          ) : null}
+        </div>
+      </form>
+    </SettingsCard>
+  )
+}
+
+function SimplifyDebtsCard({ group }: { group: GroupBody }) {
+  const queryClient = useQueryClient()
+  const update = usePatchV1GroupsByGroupId()
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const toggle = async (checked: boolean) => {
+    setFormError(null)
+    try {
+      await update.mutateAsync({
+        data: { simplify_debts: checked },
+        groupId: group.id,
+      })
+      await queryClient.invalidateQueries()
+      toast.success(
+        checked ? "Debts are now simplified." : "Debts now follow each expense."
+      )
+    } catch (error) {
+      setFormError(groupErrorMessage(error))
+    }
+  }
+
+  return (
+    <SettingsCard
+      action={
+        <div className="flex items-center gap-2">
+          <span className="text-muted-foreground text-xs">
+            {group.simplify_debts ? "On" : "Off"}
+          </span>
+          <Switch
+            aria-label="Simplify debts"
+            checked={group.simplify_debts}
+            disabled={update.isPending}
+            onCheckedChange={(checked) => {
+              void toggle(checked)
+            }}
+          />
+        </div>
+      }
+      description="Fewer transfers settle the whole group."
+      title="Simplify debts"
+    >
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="rounded-lg border border-border bg-muted/30 p-3">
+          <p className="font-medium text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+            On · fewest payments
+          </p>
+          <p className="mt-2 font-mono text-xs">
+            Ann <span className="text-muted-foreground">→</span> Jo $20.00
+          </p>
+        </div>
+        <div className="rounded-lg border border-border border-dashed p-3">
+          <p className="font-medium text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+            Off · every expense
+          </p>
+          <p className="mt-2 font-mono text-xs">
+            Ann <span className="text-muted-foreground">→</span> Sam $12.50
+          </p>
+          <p className="font-mono text-xs">
+            Sam <span className="text-muted-foreground">→</span> Jo $7.50
+          </p>
+        </div>
+      </div>
+      <p className="mt-3 text-muted-foreground text-xs leading-relaxed">
+        {group.simplify_debts
+          ? "ChipIn nets everyone's balances across the group, so the debts list shows the fewest payments that settle everyone."
+          : "Each expense creates a debt back to whoever paid it, so you may see more, smaller transfers."}
+      </p>
+      {formError ? (
+        <Alert className="mt-3" variant="destructive">
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
+      ) : null}
+    </SettingsCard>
+  )
+}
+
+function DefaultSplitCard({ group }: { group: GroupBody }) {
+  const queryClient = useQueryClient()
+  const update = usePatchV1GroupsByGroupId()
+  const members = group.members ?? []
+  const [draft, setDraft] = useState<Record<string, string> | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const weights = members.map((member) => ({
+    personId: member.id,
+    weight: parseWeight(
+      draft?.[member.id] ?? String(member.default_weight ?? 1)
+    ),
+  }))
+  const invalid = weights.some((entry) => entry.weight === null)
+  const parsed = weights.map((entry) => ({
+    personId: entry.personId,
+    weight: entry.weight ?? 0,
+  }))
+  const preview = new Map(
+    weightPreview(parsed).map((entry) => [entry.personId, entry.percent])
+  )
+  const savedWeights = weightsFromMembers(members)
+  const isDirty = weightsDiffer(parsed, savedWeights)
+
+  const save = async () => {
+    if (invalid) {
+      return
+    }
+
+    setFormError(null)
+    try {
+      await update.mutateAsync({
+        data: {
+          default_weights: isEqualSplit(parsed)
+            ? []
+            : parsed.map((entry) => ({
+                person_id: entry.personId,
+                weight: entry.weight,
+              })),
+        },
+        groupId: group.id,
+      })
+      await queryClient.invalidateQueries()
+      setDraft(null)
+      toast.success(
+        isEqualSplit(parsed)
+          ? "Default split is equal."
+          : "Default split weights saved."
+      )
+    } catch (error) {
+      setFormError(groupErrorMessage(error))
+    }
+  }
+
+  return (
+    <SettingsCard
+      action={
+        <Button
+          onClick={() => {
+            setDraft(
+              Object.fromEntries(members.map((member) => [member.id, "1"]))
+            )
+            setFormError(null)
+          }}
+          size="sm"
+          variant="outline"
+        >
+          Equal
+        </Button>
+      }
+      description="New expenses in this group start with these shares. Everyone at 1 is an equal split."
+      title="Default split"
+    >
+      <ul className="divide-y divide-dashed divide-border">
+        {members.map((member) => (
+          <li
+            className="flex flex-wrap items-center gap-3 py-2.5"
+            key={member.id}
+          >
+            <PersonAvatar
+              id={member.id}
+              isPlaceholder={member.is_placeholder}
+              name={member.name}
+              size="sm"
+            />
+            <span className="min-w-0 flex-1 truncate text-sm">
+              {member.name}
+            </span>
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {formatPercent(preview.get(member.id) ?? 0)}
+            </span>
+            <Input
+              aria-label={`Default weight for ${member.name}`}
+              className="h-8 w-16 text-right"
+              inputMode="numeric"
+              onChange={(event) => {
+                const value = event.target.value
+                setDraft((current) => ({
+                  ...(current ??
+                    Object.fromEntries(
+                      members.map((entry) => [
+                        entry.id,
+                        String(entry.default_weight ?? 1),
+                      ])
+                    )),
+                  [member.id]: value,
+                }))
+              }}
+              value={draft?.[member.id] ?? String(member.default_weight ?? 1)}
+            />
+          </li>
+        ))}
+      </ul>
+
+      {invalid ? (
+        <p className="mt-2 text-destructive text-xs">
+          Weights are positive whole numbers.
+        </p>
+      ) : null}
+
+      {formError ? (
+        <Alert className="mt-3" variant="destructive">
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <div className="mt-3 flex items-center gap-3">
+        <Button
+          disabled={invalid || !isDirty || update.isPending}
+          onClick={() => {
+            void save()
+          }}
+          size="sm"
+        >
+          {update.isPending ? "Saving..." : "Save weights"}
+        </Button>
+        {isDirty ? (
+          <button
+            className="text-muted-foreground text-xs underline-offset-4 hover:text-foreground hover:underline"
+            onClick={() => {
+              setDraft(null)
+              setFormError(null)
+            }}
+            type="button"
+          >
+            Reset
+          </button>
+        ) : (
+          <span className="text-muted-foreground text-xs">
+            {isEqualSplit(savedWeights)
+              ? "Equal split"
+              : "Weighted split saved"}
+          </span>
+        )}
+      </div>
+    </SettingsCard>
+  )
+}
+
+function InviteCard({ group }: { group: GroupBody }) {
+  const queryClient = useQueryClient()
+  const rotate = usePostV1GroupsByGroupIdInviteRotate()
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
+
+  const copy = async () => {
+    try {
+      await copyToClipboard(group.invite_url)
+      toast.success("Invite link copied.")
+    } catch {
+      toast.error("Could not copy the link. Select it and copy manually.")
+    }
+  }
+
+  const rotateLink = async () => {
+    setFormError(null)
+    try {
+      await rotate.mutateAsync({ groupId: group.id })
+      await queryClient.invalidateQueries()
+      toast.success("Invite link rotated. The old link no longer works.")
+      setConfirmOpen(false)
+    } catch (error) {
+      setFormError(groupErrorMessage(error))
+    }
+  }
+
+  return (
+    <SettingsCard
+      description="Anyone signed in who opens this link can join the group. Name-only placeholders can claim themselves."
+      title="Invite link"
+    >
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Input
+          aria-label="Invite link"
+          className="font-mono text-xs"
+          readOnly
+          value={group.invite_url}
+        />
+        <div className="flex gap-2">
+          <Button
+            onClick={() => {
+              void copy()
+            }}
+            variant="outline"
+          >
+            <Copy />
+            Copy
+          </Button>
+          <Button onClick={() => setConfirmOpen(true)} variant="outline">
+            <RotateCw />
+            Rotate
+          </Button>
+        </div>
+      </div>
+      {formError ? (
+        <Alert className="mt-3" variant="destructive">
+          <AlertDescription>{formError}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      <AlertDialog onOpenChange={setConfirmOpen} open={confirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Rotate the invite link?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The current link stops working immediately. Anyone you already
+              invited stays in the group.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={rotate.isPending}
+              onClick={() => {
+                void rotateLink()
+              }}
+            >
+              {rotate.isPending ? "Rotating..." : "Rotate link"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </SettingsCard>
+  )
+}
+
+function DangerZoneCard({ group }: { group: GroupBody }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const remove = useDeleteV1GroupsByGroupId()
+  const { isPending: isArchiving, setArchived } = useGroupArchive(group.id)
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const isArchived = group.archived_at !== null
+
+  const deleteGroup = async () => {
+    setDeleteError(null)
+    try {
+      await remove.mutateAsync({ groupId: group.id })
+      await queryClient.invalidateQueries()
+      toast.success(`${group.name} deleted.`)
+      navigate("/app/groups")
+    } catch (error) {
+      setDeleteError(groupErrorMessage(error))
+    }
+  }
+
+  return (
+    <Card className="gap-4 border-destructive/25 py-5">
+      <CardHeader>
+        <CardTitle className="text-destructive">Danger zone</CardTitle>
+        <CardDescription>
+          Archiving keeps every expense but hides the group from your lists.
+          Deleting is permanent.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3">
+          <div>
+            <p className="font-medium text-sm">
+              {isArchived ? "Unarchive this group" : "Archive this group"}
+            </p>
+            <p className="text-muted-foreground text-xs">
+              {isArchived
+                ? "It comes back to your active groups."
+                : "You can unarchive it any time."}
+            </p>
+          </div>
+          <Button
+            disabled={isArchiving}
+            onClick={() => {
+              void setArchived(!isArchived)
+            }}
+            variant="outline"
+          >
+            {isArchived ? <Undo2 /> : <Archive />}
+            {isArchived ? "Unarchive" : "Archive"}
+          </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/25 bg-destructive/5 p-3">
+          <div>
+            <p className="font-medium text-sm">Delete this group</p>
+            <p className="text-muted-foreground text-xs">
+              Only possible when every balance is zero.
+            </p>
+          </div>
+          <Button
+            onClick={() => {
+              setDeleteError(null)
+              setConfirmOpen(true)
+            }}
+            variant="destructive"
+          >
+            <Trash2 />
+            Delete group
+          </Button>
+        </div>
+
+        {deleteError ? (
+          <Alert variant="destructive">
+            <TriangleAlert />
+            <AlertTitle>Group not deleted</AlertTitle>
+            <AlertDescription>{deleteError}</AlertDescription>
+          </Alert>
+        ) : null}
+      </CardContent>
+
+      <AlertDialog onOpenChange={setConfirmOpen} open={confirmOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {group.name} permanently?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Every expense, comment and receipt in this group is removed. This
+              cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {deleteError ? (
+            <div className="px-6">
+              <Alert variant="destructive">
+                <TriangleAlert />
+                <AlertDescription>{deleteError}</AlertDescription>
+              </Alert>
+            </div>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={remove.isPending}
+              onClick={() => {
+                void deleteGroup()
+              }}
+            >
+              {remove.isPending ? "Deleting..." : "Delete group"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
+  )
+}
+
+export function GroupSettingsTab({ group, meId }: GroupSettingsTabProps) {
+  const isArchived = group.archived_at !== null
+
+  return (
+    <div className="grid gap-4">
+      {isArchived ? (
+        <Alert>
+          <Archive />
+          <AlertTitle>This group is archived</AlertTitle>
+          <AlertDescription>
+            Its expenses and balances are kept. Unarchive it to add new
+            expenses.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <GroupDetailsCard group={group} />
+      <SimplifyDebtsCard group={group} />
+      <DefaultSplitCard group={group} />
+      <GroupMembersCard group={group} meId={meId} />
+      <InviteCard group={group} />
+      <DangerZoneCard group={group} />
+    </div>
+  )
+}

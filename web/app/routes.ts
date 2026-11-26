@@ -2,18 +2,20 @@ import { index, type RouteConfig, route } from "@react-router/dev/routes"
 
 const proxyRoute = (path: string, file: string) => route(path, file)
 
-const devRoutes: RouteConfig =
-  process.env.NODE_ENV === "production"
-    ? []
-    : [route("dev/shell", "routes/dev.shell.tsx")]
-
 export default [
   index("routes/home.tsx"),
   route("app", "routes/app-layout.tsx", [
     index("routes/app.index.tsx"),
+    route("activity", "routes/app.activity.tsx"),
+    route("expenses", "routes/app.expenses.tsx"),
+    route("friends", "routes/app.friends.tsx"),
+    route("friends/:personId", "routes/app.friend.tsx"),
+    route("groups", "routes/app.groups.tsx"),
+    route("groups/new", "routes/app.groups.new.tsx"),
+    route("groups/:groupId", "routes/app.group.tsx"),
     route("settings", "routes/app.settings.tsx"),
   ]),
-  ...devRoutes,
+  route("join/:token", "routes/join.$token.tsx"),
   route("auth/google/start", "routes/auth.google.start.ts"),
   route("auth/callback", "routes/auth.callback.ts"),
   route("auth/logout", "routes/auth.logout.ts"),
