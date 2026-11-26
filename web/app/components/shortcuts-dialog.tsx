@@ -13,6 +13,11 @@ export type ShortcutsDialogProps = {
 
 const shortcuts = [
   { keys: ["N"], label: "Add an expense" },
+  { keys: ["S"], label: "Settle up" },
+  { keys: ["G", "D"], label: "Go to dashboard" },
+  { keys: ["G", "A"], label: "Go to activity" },
+  { keys: ["G", "E"], label: "Go to expenses" },
+  { keys: ["/"], label: "Focus search" },
   { keys: ["?"], label: "Show these shortcuts" },
   { keys: ["Esc"], label: "Close the open layer" },
 ] as const

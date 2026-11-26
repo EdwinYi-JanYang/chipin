@@ -1,0 +1,378 @@
+import { useQueryClient } from "@tanstack/react-query"
+import { LogOut, Plus, TriangleAlert, UserMinus } from "lucide-react"
+import { useState } from "react"
+import { useNavigate } from "react-router"
+import { toast } from "sonner"
+
+import { PersonAvatar } from "~/components/person-avatar"
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog"
+import { Button } from "~/components/ui/button"
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "~/components/ui/card"
+import {
+  Field,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+} from "~/components/ui/field"
+import { Input } from "~/components/ui/input"
+import {
+  useDeleteV1GroupsByGroupIdMembersByPersonId,
+  usePostV1GroupsByGroupIdMembers,
+} from "~/generated/api/client"
+import type { GroupBody, GroupMemberBody } from "~/generated/api/model"
+
+import { groupErrorMessage } from "./group-error"
+import { PersonSearch } from "./person-search"
+
+export type GroupMembersCardProps = {
+  group: GroupBody
+  meId: string
+}
+
+export function GroupMembersCard({ group, meId }: GroupMembersCardProps) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const addMember = usePostV1GroupsByGroupIdMembers()
+  const removeMember = useDeleteV1GroupsByGroupIdMembersByPersonId()
+  const members = group.members ?? []
+  const me = members.find((member) => member.id === meId)
+
+  const [removing, setRemoving] = useState<GroupMemberBody | null>(null)
+  const [removeError, setRemoveError] = useState<string | null>(null)
+  const [leavingOpen, setLeavingOpen] = useState(false)
+  const [leaveError, setLeaveError] = useState<string | null>(null)
+  const [addError, setAddError] = useState<string | null>(null)
+  const [newPerson, setNewPerson] = useState<{
+    email: string
+    name: string
+  } | null>(null)
+  const [searchKey, setSearchKey] = useState(0)
+
+  const invalidate = () => queryClient.invalidateQueries()
+
+  const add = async (
+    input: { person_id: string } | { name: string; email?: string }
+  ) => {
+    setAddError(null)
+    try {
+      const response = await addMember.mutateAsync({
+        data: input,
+        groupId: group.id,
+      })
+      if (response.status !== 200) {
+        throw new Error("The member could not be added.")
+      }
+
+      await invalidate()
+      setNewPerson(null)
+      setSearchKey((value) => value + 1)
+      toast.success(`${response.data.name} added to the group.`)
+    } catch (error) {
+      setAddError(groupErrorMessage(error))
+    }
+  }
+
+  const remove = async (member: GroupMemberBody) => {
+    setRemoveError(null)
+    try {
+      await removeMember.mutateAsync({
+        groupId: group.id,
+        personId: member.id,
+      })
+      await invalidate()
+      setRemoving(null)
+      toast.success(`${member.name} removed from the group.`)
+    } catch (error) {
+      setRemoveError(groupErrorMessage(error))
+    }
+  }
+
+  const leave = async () => {
+    if (!me) {
+      return
+    }
+
+    setLeaveError(null)
+    try {
+      await removeMember.mutateAsync({ groupId: group.id, personId: me.id })
+      await invalidate()
+      toast.success(`You left ${group.name}.`)
+      navigate("/app/groups")
+    } catch (error) {
+      setLeaveError(groupErrorMessage(error))
+    }
+  }
+
+  return (
+    <Card className="gap-4 py-5">
+      <CardHeader>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>Members</CardTitle>
+          <span className="text-muted-foreground text-xs">
+            {members.length} {members.length === 1 ? "person" : "people"}
+          </span>
+        </div>
+        <CardDescription>
+          A member leaves or is removed only when their balance in every
+          currency is zero.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-4">
+        <ul className="divide-y divide-dashed divide-border">
+          {members.map((member) => {
+            const isMe = member.id === meId
+
+            return (
+              <li
+                className="flex flex-wrap items-center gap-3 py-2.5"
+                key={member.id}
+              >
+                <PersonAvatar
+                  id={member.id}
+                  isPlaceholder={member.is_placeholder}
+                  name={member.name}
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-sm">
+                    {member.name}
+                    {isMe ? (
+                      <span className="text-muted-foreground"> (you)</span>
+                    ) : null}
+                  </p>
+                  <p className="truncate text-muted-foreground text-xs">
+                    {member.email
+                      ? member.email +
+                        (member.is_placeholder ? " · placeholder" : "")
+                      : "Placeholder · not signed in yet"}
+                  </p>
+                </div>
+                {!isMe ? (
+                  <Button
+                    aria-label={`Remove ${member.name}`}
+                    onClick={() => {
+                      setRemoveError(null)
+                      setRemoving(member)
+                    }}
+                    size="sm"
+                    variant="ghost"
+                  >
+                    <UserMinus />
+                    Remove
+                  </Button>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+
+        <div className="rounded-lg border border-border border-dashed p-3">
+          <p className="font-medium text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+            Add a member
+          </p>
+          <div className="mt-2">
+            <PersonSearch
+              excludeIds={members.map((member) => member.id)}
+              key={searchKey}
+              onCreate={(name) => {
+                setNewPerson({ email: "", name })
+                setAddError(null)
+              }}
+              onSelect={(person) => {
+                void add({ person_id: person.id })
+              }}
+              placeholder="Search people, or add someone by name"
+            />
+          </div>
+
+          {newPerson ? (
+            <form
+              className="mt-3 grid gap-3 rounded-lg border border-border bg-muted/30 p-3"
+              onSubmit={(event) => {
+                event.preventDefault()
+                if (newPerson.name.trim().length === 0) {
+                  return
+                }
+                void add({
+                  name: newPerson.name.trim(),
+                  ...(newPerson.email.trim()
+                    ? { email: newPerson.email.trim() }
+                    : {}),
+                })
+              }}
+            >
+              <FieldGroup className="gap-3">
+                <Field>
+                  <FieldLabel htmlFor="new-member-name">Name</FieldLabel>
+                  <Input
+                    id="new-member-name"
+                    onChange={(event) =>
+                      setNewPerson((current) =>
+                        current
+                          ? { ...current, name: event.target.value }
+                          : current
+                      )
+                    }
+                    value={newPerson.name}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="new-member-email">
+                    Email (optional)
+                  </FieldLabel>
+                  <Input
+                    id="new-member-email"
+                    onChange={(event) =>
+                      setNewPerson((current) =>
+                        current
+                          ? { ...current, email: event.target.value }
+                          : current
+                      )
+                    }
+                    placeholder="them@example.com"
+                    type="email"
+                    value={newPerson.email}
+                  />
+                  <FieldDescription>
+                    A matching Google sign-in claims this placeholder later.
+                  </FieldDescription>
+                </Field>
+              </FieldGroup>
+              <div className="flex items-center gap-2">
+                <Button disabled={addMember.isPending} size="sm" type="submit">
+                  <Plus />
+                  {addMember.isPending ? "Adding..." : "Add placeholder"}
+                </Button>
+                <Button
+                  onClick={() => setNewPerson(null)}
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : null}
+
+          {addError ? (
+            <Alert className="mt-3" variant="destructive">
+              <AlertDescription>{addError}</AlertDescription>
+            </Alert>
+          ) : null}
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-border border-t border-dashed pt-4">
+          <div>
+            <p className="font-medium text-sm">Leave this group</p>
+            <p className="text-muted-foreground text-xs">
+              Your expenses stay with the group. Only possible when you are
+              settled up.
+            </p>
+          </div>
+          <Button
+            onClick={() => {
+              setLeaveError(null)
+              setLeavingOpen(true)
+            }}
+            variant="outline"
+          >
+            <LogOut />
+            Leave group
+          </Button>
+        </div>
+      </CardContent>
+
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open) {
+            setRemoving(null)
+            setRemoveError(null)
+          }
+        }}
+        open={removing !== null}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Remove {removing?.name ?? "this member"}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              They lose access to this group's expenses. Their past expenses
+              stay on the ledger.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {removeError ? (
+            <div className="px-6">
+              <Alert variant="destructive">
+                <TriangleAlert />
+                <AlertTitle>Member not removed</AlertTitle>
+                <AlertDescription>{removeError}</AlertDescription>
+              </Alert>
+            </div>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={removeMember.isPending}
+              onClick={() => {
+                if (removing) {
+                  void remove(removing)
+                }
+              }}
+            >
+              {removeMember.isPending ? "Removing..." : "Remove member"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog onOpenChange={setLeavingOpen} open={leavingOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Leave {group.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              You lose access to its expenses and balances. You can rejoin with
+              an invite link.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {leaveError ? (
+            <div className="px-6">
+              <Alert variant="destructive">
+                <TriangleAlert />
+                <AlertTitle>Could not leave the group</AlertTitle>
+                <AlertDescription>{leaveError}</AlertDescription>
+              </Alert>
+            </div>
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={removeMember.isPending}
+              onClick={() => {
+                void leave()
+              }}
+            >
+              {removeMember.isPending ? "Leaving..." : "Leave group"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </Card>
+  )
+}

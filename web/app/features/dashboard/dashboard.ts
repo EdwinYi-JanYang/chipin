@@ -1,105 +1,188 @@
+import type { ShellGroup } from "~/features/shell/shell-data"
 import type {
-  ShellBalance,
-  ShellFriend,
-  ShellGroup,
-} from "~/features/shell/shell-data"
+  ConvertedTotalBody,
+  CurrencyTotalBody,
+  FriendBalanceBody,
+  MoneyBody,
+  Person,
+  SuggestionBody,
+} from "~/generated/api/model"
 
-export type DashboardFigures = {
+export type BalancesInput = {
+  converted: ConvertedTotalBody | null
+  totals: CurrencyTotalBody[] | null
+}
+
+export type CurrencyFigure = {
   currency: string
-  mixedCurrencies: boolean
   netMinor: number
   owedMinor: number
   oweMinor: number
 }
 
-export type SettlementDirection = "owe" | "owed"
+export type DashboardFigures = {
+  converted: CurrencyFigure | null
+  defaultCurrency: string
+  mixedCurrencies: boolean
+  ratesDate: string | null
+  rows: CurrencyFigure[]
+}
 
-export type SettlementSuggestion = {
+export type DashboardPerson = {
+  balances: MoneyBody[]
+  groupName: string | null
+  person: Person
+}
+
+export type DashboardPeople = {
+  owesYou: DashboardPerson[]
+  settled: DashboardPerson[]
+  youOwe: DashboardPerson[]
+}
+
+export type SuggestionDirection = "owe" | "owed"
+
+export type DashboardSuggestion = {
   amountMinor: number
   currency: string
-  direction: SettlementDirection
-  friend: ShellFriend
-  group: ShellGroup | null
+  direction: SuggestionDirection
+  groupId: string | null
+  groupName: string | null
+  person: Person
 }
 
-export type PeopleByBalance = {
-  owesYou: ShellFriend[]
-  settled: ShellFriend[]
-  youOwe: ShellFriend[]
-}
-
-const absoluteBalance = (balance: ShellBalance) => Math.abs(balance.amountMinor)
-
-export const groupForBalance = (
-  balance: ShellBalance | null,
-  groups: readonly ShellGroup[]
-) => {
-  if (!balance || balance.amountMinor === 0) {
-    return null
-  }
-
-  return (
-    groups.find(
-      (group) =>
-        group.balance?.amountMinor === balance.amountMinor &&
-        group.balance.currency === balance.currency
-    ) ?? null
-  )
-}
+const toFigure = (total: CurrencyTotalBody): CurrencyFigure => ({
+  currency: total.currency,
+  netMinor: total.net_minor,
+  owedMinor: total.owed_to_me_minor,
+  oweMinor: total.i_owe_minor,
+})
 
 export const dashboardFigures = (
-  groups: readonly ShellGroup[],
-  currency: string
+  balances: BalancesInput | null,
+  defaultCurrency: string
 ): DashboardFigures => {
-  let owedMinor = 0
-  let oweMinor = 0
-  let mixedCurrencies = false
+  const rows = (balances?.totals ?? []).map(toFigure)
+  const converted = balances?.converted ? toFigure(balances.converted) : null
 
-  for (const group of groups) {
-    if (!group.balance || group.balance.amountMinor === 0) {
+  return {
+    converted,
+    defaultCurrency,
+    mixedCurrencies:
+      rows.length > 1 ||
+      (converted !== null &&
+        rows.some((row) => row.currency !== converted.currency)),
+    ratesDate: balances?.converted?.rates_date ?? null,
+    rows,
+  }
+}
+
+const nonZeroBalances = (balances: readonly MoneyBody[]) =>
+  balances.filter((balance) => balance.amount_minor !== 0)
+
+const dominantBalance = (balances: readonly MoneyBody[]) =>
+  [...nonZeroBalances(balances)].sort(
+    (left, right) => Math.abs(right.amount_minor) - Math.abs(left.amount_minor)
+  )[0] ?? null
+
+const groupNamesById = (groups: readonly ShellGroup[]) =>
+  new Map(groups.map((group) => [group.id, group.name]))
+
+const attributedGroups = (
+  suggestions: readonly SuggestionBody[],
+  meId: string,
+  groups: readonly ShellGroup[]
+) => {
+  const names = groupNamesById(groups)
+  const attribution = new Map<string, string>()
+
+  for (const suggestion of suggestions) {
+    const other = suggestion.from.id === meId ? suggestion.to : suggestion.from
+    const groupName = suggestion.group_id
+      ? names.get(suggestion.group_id)
+      : undefined
+    if (groupName && !attribution.has(other.id)) {
+      attribution.set(other.id, groupName)
+    }
+  }
+
+  return attribution
+}
+
+export const dashboardPeople = (
+  friends: readonly FriendBalanceBody[] | null | undefined,
+  suggestions: readonly SuggestionBody[] | null | undefined,
+  groups: readonly ShellGroup[],
+  meId: string
+): DashboardPeople => {
+  const attribution = attributedGroups(suggestions ?? [], meId, groups)
+  const owesYou: DashboardPerson[] = []
+  const youOwe: DashboardPerson[] = []
+  const settled: DashboardPerson[] = []
+
+  for (const friend of friends ?? []) {
+    const all = friend.balances ?? []
+    const active = nonZeroBalances(all)
+    const dominant = dominantBalance(all)
+    const row: DashboardPerson = {
+      balances: active,
+      groupName: attribution.get(friend.person.id) ?? null,
+      person: friend.person,
+    }
+
+    if (!dominant) {
+      settled.push(row)
       continue
     }
 
-    if (group.balance.currency !== currency) {
-      mixedCurrencies = true
-      continue
-    }
-
-    if (group.balance.amountMinor > 0) {
-      owedMinor += group.balance.amountMinor
+    if (dominant.amount_minor > 0) {
+      owesYou.push(row)
     } else {
-      oweMinor += absoluteBalance(group.balance)
+      youOwe.push(row)
     }
+  }
+
+  const byMagnitude = (left: DashboardPerson, right: DashboardPerson) => {
+    const magnitude = (person: DashboardPerson) =>
+      person.balances.reduce(
+        (sum, balance) => sum + Math.abs(balance.amount_minor),
+        0
+      )
+    return magnitude(right) - magnitude(left)
   }
 
   return {
-    currency,
-    mixedCurrencies,
-    netMinor: owedMinor - oweMinor,
-    owedMinor,
-    oweMinor,
+    owesYou: owesYou.sort(byMagnitude),
+    settled: settled.sort((left, right) =>
+      left.person.name.localeCompare(right.person.name)
+    ),
+    youOwe: youOwe.sort(byMagnitude),
   }
 }
 
-export const settlementSuggestions = (
-  friends: readonly ShellFriend[],
+export const dashboardSuggestions = (
+  suggestions: readonly SuggestionBody[] | null | undefined,
   groups: readonly ShellGroup[],
+  meId: string,
   limit = 5
-): SettlementSuggestion[] =>
-  friends
-    .filter(
-      (friend): friend is ShellFriend & { balance: ShellBalance } =>
-        friend.balance !== null && friend.balance.amountMinor !== 0
-    )
-    .map(
-      (friend): SettlementSuggestion => ({
-        amountMinor: absoluteBalance(friend.balance),
-        currency: friend.balance.currency,
-        direction: friend.balance.amountMinor < 0 ? "owe" : "owed",
-        friend,
-        group: groupForBalance(friend.balance, groups),
-      })
-    )
+): DashboardSuggestion[] => {
+  const names = groupNamesById(groups)
+
+  return (suggestions ?? [])
+    .map((suggestion): DashboardSuggestion => {
+      const iOwe = suggestion.from.id === meId
+
+      return {
+        amountMinor: suggestion.amount_minor,
+        currency: suggestion.currency,
+        direction: iOwe ? "owe" : "owed",
+        groupId: suggestion.group_id,
+        groupName: suggestion.group_id
+          ? (names.get(suggestion.group_id) ?? null)
+          : null,
+        person: iOwe ? suggestion.to : suggestion.from,
+      }
+    })
     .sort((left, right) => {
       if (left.direction !== right.direction) {
         return left.direction === "owe" ? -1 : 1
@@ -108,23 +191,4 @@ export const settlementSuggestions = (
       return right.amountMinor - left.amountMinor
     })
     .slice(0, limit)
-
-export const peopleByBalance = (
-  friends: readonly ShellFriend[]
-): PeopleByBalance => ({
-  owesYou: friends
-    .filter((friend) => (friend.balance?.amountMinor ?? 0) > 0)
-    .sort(
-      (left, right) =>
-        (right.balance?.amountMinor ?? 0) - (left.balance?.amountMinor ?? 0)
-    ),
-  settled: friends.filter(
-    (friend) => !friend.balance || friend.balance.amountMinor === 0
-  ),
-  youOwe: friends
-    .filter((friend) => (friend.balance?.amountMinor ?? 0) < 0)
-    .sort(
-      (left, right) =>
-        (left.balance?.amountMinor ?? 0) - (right.balance?.amountMinor ?? 0)
-    ),
-})
+}

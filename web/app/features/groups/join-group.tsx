@@ -1,0 +1,280 @@
+import { useQueryClient } from "@tanstack/react-query"
+import { HandCoins, TriangleAlert, UserPlus } from "lucide-react"
+import { useState } from "react"
+import { Link, useNavigate, useParams } from "react-router"
+import { toast } from "sonner"
+
+import { EmptyState } from "~/components/empty-state"
+import { PersonAvatar } from "~/components/person-avatar"
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert"
+import { Button } from "~/components/ui/button"
+import { Card, CardContent, CardFooter, CardHeader } from "~/components/ui/card"
+import { Skeleton } from "~/components/ui/skeleton"
+import {
+  useGetV1Groups,
+  useGetV1InvitesByToken,
+  usePostV1InvitesByTokenAccept,
+} from "~/generated/api/client"
+import type { Person } from "~/generated/api/model"
+import { cn } from "~/lib/utils"
+
+import { apiErrorDetail } from "./group-error"
+import { GroupKindIcon } from "./group-kind-icon"
+
+export type JoinGroupProps = {
+  signedInAs: string | null
+}
+
+export function JoinGroup({ signedInAs }: JoinGroupProps) {
+  const { token = "" } = useParams()
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const inviteQuery = useGetV1InvitesByToken(token, {
+    query: { enabled: token.length > 0, retry: false },
+  })
+  const groupsQuery = useGetV1Groups({})
+  const accept = usePostV1InvitesByTokenAccept()
+  const [claimPersonId, setClaimPersonId] = useState("new")
+  const [error, setError] = useState<string | null>(null)
+
+  const invite = inviteQuery.data?.status === 200 ? inviteQuery.data.data : null
+  const group = invite?.group ?? null
+  const claimable = invite?.claimable ?? []
+  const myGroups =
+    groupsQuery.data?.status === 200 ? (groupsQuery.data.data.groups ?? []) : []
+  const alreadyMember = group
+    ? myGroups.some((entry) => entry.id === group.id)
+    : false
+
+  const join = async () => {
+    setError(null)
+    try {
+      const response = await accept.mutateAsync({
+        data: claimPersonId === "new" ? {} : { claim_person_id: claimPersonId },
+        token,
+      })
+      if (response.status !== 200) {
+        throw new Error("Could not join this group.")
+      }
+
+      await queryClient.invalidateQueries()
+      toast.success(`You joined ${response.data.name}.`)
+      navigate(`/app/groups/${response.data.id}`)
+    } catch (joinError) {
+      setError(apiErrorDetail(joinError) ?? "Could not join this group.")
+    }
+  }
+
+  if (inviteQuery.isLoading || groupsQuery.isLoading) {
+    return (
+      <main className="min-h-svh bg-background">
+        <div className="mx-auto flex min-h-svh w-full max-w-lg flex-col justify-center px-4 py-12">
+          <Skeleton className="h-8 w-28" />
+          <Skeleton className="mt-10 h-3 w-24" />
+          <Skeleton className="mt-2 h-9 w-64" />
+          <div className="mt-6 rounded-[10px] border border-border bg-card p-6">
+            <Skeleton className="h-11 w-11 rounded-[11px]" />
+            <Skeleton className="mt-4 h-6 w-48" />
+            <Skeleton className="mt-2 h-4 w-32" />
+            <Skeleton className="mt-6 h-10 w-full" />
+          </div>
+        </div>
+      </main>
+    )
+  }
+
+  if (!group) {
+    return (
+      <main className="min-h-svh bg-background">
+        <div className="mx-auto flex min-h-svh w-full max-w-lg flex-col justify-center px-4 py-12">
+          <Link className="mb-8 flex items-center gap-2.5" to="/">
+            <span className="flex size-8 items-center justify-center rounded-[9px] bg-primary text-primary-foreground">
+              <HandCoins className="size-4" />
+            </span>
+            <span className="font-heading font-semibold text-[1.35rem] tracking-tight">
+              ChipIn
+            </span>
+          </Link>
+
+          <EmptyState
+            action={
+              <Button
+                nativeButton={false}
+                render={<Link to="/app/groups" />}
+                variant="outline"
+              >
+                Go to your groups
+              </Button>
+            }
+            description="The link may have been rotated, or the group was deleted. Ask for a fresh invite link."
+            title="This invite link is not valid"
+          />
+        </div>
+      </main>
+    )
+  }
+
+  const claimablePerson = (person: Person) => (
+    <label
+      className={cn(
+        "flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors",
+        claimPersonId === person.id
+          ? "border-primary bg-primary/5"
+          : "border-border hover:bg-muted/50"
+      )}
+      key={person.id}
+    >
+      <input
+        checked={claimPersonId === person.id}
+        className="size-4 accent-[var(--primary)]"
+        name="claim-person"
+        onChange={() => setClaimPersonId(person.id)}
+        type="radio"
+        value={person.id}
+      />
+      <PersonAvatar id={person.id} isPlaceholder name={person.name} size="sm" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-medium text-sm">
+          {person.name}
+        </span>
+        <span className="block truncate text-muted-foreground text-xs">
+          {person.email ?? "Placeholder in this group"}
+        </span>
+      </span>
+    </label>
+  )
+
+  return (
+    <main className="min-h-svh bg-background">
+      <div className="mx-auto flex min-h-svh w-full max-w-lg flex-col justify-center px-4 py-10 sm:py-12">
+        <Link className="mb-8 flex items-center gap-2.5" to="/">
+          <span className="flex size-8 items-center justify-center rounded-[9px] bg-primary text-primary-foreground">
+            <HandCoins className="size-4" />
+          </span>
+          <span className="font-heading font-semibold text-[1.35rem] tracking-tight">
+            ChipIn
+          </span>
+        </Link>
+
+        <p className="font-medium text-[10px] text-ink-accent uppercase tracking-[0.18em]">
+          You are invited
+        </p>
+        <h1 className="mt-1 font-heading font-semibold text-3xl tracking-tight">
+          Join {group.name}
+        </h1>
+
+        <Card className="mt-5">
+          <CardHeader>
+            <div className="flex items-center gap-3">
+              <GroupKindIcon kind={group.kind} size="lg" />
+              <div className="min-w-0">
+                <p className="truncate font-heading font-semibold text-xl tracking-tight">
+                  {group.name}
+                </p>
+                <p className="text-muted-foreground text-sm">
+                  {group.member_count}{" "}
+                  {group.member_count === 1 ? "member" : "members"}
+                </p>
+              </div>
+            </div>
+          </CardHeader>
+
+          <CardContent className="grid gap-4">
+            {alreadyMember ? (
+              <Alert>
+                <UserPlus />
+                <AlertTitle>You are already a member</AlertTitle>
+                <AlertDescription>
+                  You do not need to accept this invite again.
+                </AlertDescription>
+              </Alert>
+            ) : claimable.length > 0 ? (
+              <fieldset>
+                <legend className="font-medium text-sm">
+                  Are you one of these people?
+                </legend>
+                <p className="mt-1 mb-3 text-muted-foreground text-xs leading-relaxed">
+                  Claiming keeps every expense and balance already recorded for
+                  that placeholder.
+                </p>
+                <div className="grid gap-2">
+                  {claimable.map(claimablePerson)}
+                  <label
+                    className={cn(
+                      "flex cursor-pointer items-center gap-3 rounded-lg border p-3 transition-colors",
+                      claimPersonId === "new"
+                        ? "border-primary bg-primary/5"
+                        : "border-border hover:bg-muted/50"
+                    )}
+                  >
+                    <input
+                      checked={claimPersonId === "new"}
+                      className="size-4 accent-[var(--primary)]"
+                      name="claim-person"
+                      onChange={() => setClaimPersonId("new")}
+                      type="radio"
+                      value="new"
+                    />
+                    <span className="flex size-6 items-center justify-center rounded-full border border-border border-dashed text-muted-foreground">
+                      <UserPlus className="size-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium text-sm">
+                        No, I&apos;m new
+                      </span>
+                      <span className="block text-muted-foreground text-xs">
+                        Join as {signedInAs ?? "yourself"}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </fieldset>
+            ) : null}
+
+            {error ? (
+              <Alert variant="destructive">
+                <TriangleAlert />
+                <AlertTitle>Could not join</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+          </CardContent>
+
+          <CardFooter className="border-border border-t border-dashed">
+            {alreadyMember ? (
+              <Button
+                className="w-full"
+                nativeButton={false}
+                render={<Link to={`/app/groups/${group.id}`} />}
+              >
+                Open {group.name}
+              </Button>
+            ) : (
+              <div className="grid w-full gap-2">
+                <Button
+                  className="w-full"
+                  disabled={accept.isPending}
+                  onClick={() => {
+                    void join()
+                  }}
+                >
+                  {accept.isPending ? "Joining..." : `Join ${group.name}`}
+                </Button>
+                <p className="text-center text-muted-foreground text-xs">
+                  You will see the group&apos;s expenses and your balance in it.
+                </p>
+              </div>
+            )}
+          </CardFooter>
+        </Card>
+
+        <p className="mt-5 text-center text-muted-foreground text-xs">
+          Signed in as {signedInAs ?? "your ChipIn account"} ·{" "}
+          <Link className="underline-offset-4 hover:underline" to="/app">
+            Go to ChipIn
+          </Link>
+        </p>
+      </div>
+    </main>
+  )
+}

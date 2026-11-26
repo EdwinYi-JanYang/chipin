@@ -1,0 +1,494 @@
+import { useQueryClient } from "@tanstack/react-query"
+import { ArrowRight, Loader2 } from "lucide-react"
+import { useMemo, useState } from "react"
+import { toast } from "sonner"
+
+import { Money } from "~/components/money"
+import { PersonAvatar } from "~/components/person-avatar"
+import { Button } from "~/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog"
+import { Input } from "~/components/ui/input"
+import { Skeleton } from "~/components/ui/skeleton"
+import { offsetDateISO, todayISO } from "~/features/expense-editor/editor-state"
+import {
+  useGetV1Friends,
+  useGetV1Groups,
+  useGetV1Me,
+  useGetV1SettleUp,
+  usePostV1Payments,
+  usePutV1PaymentsByExpenseId,
+} from "~/generated/api/client"
+import type { Person, SuggestionBody } from "~/generated/api/model"
+import { evaluateAmountExpression } from "~/lib/amount-expression"
+import { successData } from "~/lib/api-response"
+import { CURRENCY_OPTIONS } from "~/lib/currencies"
+import { stopHotkeyPropagation } from "~/lib/hotkey-guard"
+import { formatMoney, fromMinor } from "~/lib/money"
+import { ApiError } from "~/lib/orval-fetch"
+import { cn } from "~/lib/utils"
+import type { SettleUpOpenOptions } from "./settle-up-context"
+import { suggestionPhrase } from "./settle-up-suggestion"
+
+export type SettleUpDialogProps = {
+  onClose: () => void
+  open: boolean
+  options: SettleUpOpenOptions
+}
+
+const errorMessage = (error: unknown) =>
+  error instanceof Error && error.message !== ""
+    ? error.message
+    : "Something went wrong. Please try again."
+
+const personLabel = (person: Person | null | undefined) =>
+  person ? person.name : "someone"
+
+type PickerRowProps = {
+  people: Person[]
+  disabledId?: string
+  label: string
+  onChange: (personId: string) => void
+  value: string
+}
+
+function PersonSelect({
+  disabledId,
+  label,
+  onChange,
+  people,
+  value,
+}: PickerRowProps) {
+  return (
+    <label className="block space-y-1">
+      <span className="font-medium text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+        {label}
+      </span>
+      <select
+        className="h-10 w-full rounded-md border border-input bg-card px-2 text-sm"
+        onChange={(event) => onChange(event.target.value)}
+        value={value}
+      >
+        <option value="">Choose a person</option>
+        {people
+          .filter((person) => person.id !== disabledId)
+          .map((person) => (
+            <option key={person.id} value={person.id}>
+              {person.name}
+            </option>
+          ))}
+      </select>
+    </label>
+  )
+}
+
+export function SettleUpDialog({
+  onClose,
+  open,
+  options,
+}: SettleUpDialogProps) {
+  const queryClient = useQueryClient()
+  const meQuery = useGetV1Me({ query: { enabled: open } })
+  const friendsQuery = useGetV1Friends({ query: { enabled: open } })
+  const groupsQuery = useGetV1Groups(
+    { include_archived: false },
+    { query: { enabled: open } }
+  )
+  const editing = options.payment ?? null
+  const suggestionsQuery = useGetV1SettleUp(
+    {
+      group_id: options.groupId,
+      person_id: options.personId,
+    },
+    { query: { enabled: open && !editing } }
+  )
+
+  const me = successData(meQuery.data?.data)
+  const friends = successData(friendsQuery.data?.data)?.friends ?? []
+  const groups = successData(groupsQuery.data?.data)?.groups ?? []
+  const suggestions =
+    successData(suggestionsQuery.data?.data)?.suggestions ?? []
+  const [today] = useState(() => todayISO())
+  const [manual, setManual] = useState(false)
+  const [selected, setSelected] = useState<SuggestionBody | null>(null)
+  const [fromId, setFromId] = useState(editing?.payers?.[0]?.person.id ?? "")
+  const [toId, setToId] = useState(editing?.shares?.[0]?.person.id ?? "")
+  const [amount, setAmount] = useState(
+    editing ? fromMinor(editing.total_minor, editing.currency) : ""
+  )
+  const [currency, setCurrency] = useState(editing?.currency ?? "USD")
+  const [date, setDate] = useState(editing?.date ?? today)
+  const [notes, setNotes] = useState(editing?.notes ?? "")
+  const [paymentGroupId, setPaymentGroupId] = useState<string | null>(
+    editing?.group_id ?? options.groupId ?? null
+  )
+  const [error, setError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const createPayment = usePostV1Payments()
+  const updatePayment = usePutV1PaymentsByExpenseId()
+
+  const contextGroup = groups.find((group) => group.id === paymentGroupId)
+  const manualPeople = useMemo(() => {
+    const map = new Map<string, Person>()
+    if (me) {
+      map.set(me.id, me)
+    }
+    for (const friend of friends) {
+      map.set(friend.id, friend)
+    }
+    for (const member of contextGroup?.members ?? []) {
+      map.set(member.id, member)
+    }
+    return [...map.values()].sort((left, right) =>
+      left.name.localeCompare(right.name)
+    )
+  }, [contextGroup, friends, me])
+
+  const effectiveCurrency = currency
+  const amountResult = evaluateAmountExpression(amount, effectiveCurrency)
+  const amountMinor = amountResult.ok ? amountResult.amountMinor : null
+
+  const applySuggestion = (suggestion: SuggestionBody) => {
+    setSelected(suggestion)
+    setManual(false)
+    setFromId(suggestion.from.id)
+    setToId(suggestion.to.id)
+    setCurrency(suggestion.currency)
+    setAmount(fromMinor(suggestion.amount_minor, suggestion.currency))
+    setPaymentGroupId(suggestion.group_id ?? options.groupId ?? null)
+    setError(null)
+  }
+
+  const startManual = () => {
+    setManual(true)
+    setSelected(null)
+    setFromId(me?.id ?? "")
+    setToId(options.personId ?? "")
+    setCurrency(contextGroup?.default_currency ?? me?.default_currency ?? "USD")
+    setAmount("")
+    setError(null)
+  }
+
+  const formVisible = Boolean(editing) || manual || selected !== null
+  const canSubmit =
+    formVisible &&
+    amountMinor !== null &&
+    amountMinor > 0 &&
+    fromId !== "" &&
+    toId !== "" &&
+    fromId !== toId
+
+  const save = async () => {
+    if (!fromId || !toId) {
+      setError("Choose who paid and who received the payment.")
+      return
+    }
+    if (fromId === toId) {
+      setError("A payment needs two different people.")
+      return
+    }
+    if (amountMinor === null) {
+      setError(
+        amountResult.ok ? "Enter an amount." : amountResult.error.message
+      )
+      return
+    }
+
+    setSaving(true)
+    setError(null)
+    const body = {
+      amount_minor: amountMinor,
+      currency: effectiveCurrency,
+      date,
+      from_person_id: fromId,
+      group_id: paymentGroupId ?? undefined,
+      notes: notes.trim(),
+      to_person_id: toId,
+    }
+
+    try {
+      const response = editing
+        ? await updatePayment.mutateAsync({
+            data: body,
+            expenseId: editing.id,
+          })
+        : await createPayment.mutateAsync({ data: body })
+      if (!successData(response.data)) {
+        throw new Error("ChipIn couldn't record that payment.")
+      }
+
+      await queryClient.invalidateQueries()
+      toast.success(editing ? "Payment updated" : "Payment recorded")
+      onClose()
+    } catch (caught) {
+      setError(
+        caught instanceof ApiError ? caught.message : errorMessage(caught)
+      )
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const suggestionLine = (suggestion: SuggestionBody) => {
+    const phrase = suggestionPhrase(suggestion.from.id, me?.id ?? "")
+    const other = phrase.iOwe ? suggestion.to : suggestion.from
+    return {
+      ...phrase,
+      other,
+    }
+  }
+
+  return (
+    <Dialog onOpenChange={(next) => !next && onClose()} open={open}>
+      <DialogContent
+        className="flex max-h-[min(92svh,760px)] w-[calc(100vw-2rem)] max-w-lg flex-col gap-0 overflow-hidden p-0 max-sm:h-svh max-sm:max-h-none max-sm:w-full max-sm:max-w-none max-sm:rounded-none max-sm:border-0"
+        onKeyDown={stopHotkeyPropagation}
+      >
+        <DialogHeader className="shrink-0 border-border border-b px-5 py-4">
+          <DialogTitle>{editing ? "Edit payment" : "Settle up"}</DialogTitle>
+          <DialogDescription>
+            {contextGroup
+              ? `Record a payment in ${contextGroup.name}.`
+              : options.personId
+                ? `Record a payment with ${personLabel(
+                    manualPeople.find(
+                      (person) => person.id === options.personId
+                    )
+                  )}.`
+                : "Record a payment between you and anyone you share costs with."}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          {!editing ? (
+            <div className="space-y-2">
+              {suggestionsQuery.isLoading ? (
+                <div className="space-y-2">
+                  <Skeleton className="h-12 w-full rounded-md" />
+                  <Skeleton className="h-12 w-full rounded-md" />
+                </div>
+              ) : suggestions.length === 0 ? (
+                <p className="rounded-md border border-border border-dashed bg-muted/30 px-3 py-3 text-muted-foreground text-sm">
+                  {options.groupId || options.personId
+                    ? "Nothing outstanding in this context. You can still record a manual payment."
+                    : "Nothing outstanding right now. You can still record a manual payment."}
+                </p>
+              ) : (
+                suggestions.map((suggestion) => {
+                  const line = suggestionLine(suggestion)
+                  const active =
+                    selected?.from.id === suggestion.from.id &&
+                    selected?.to.id === suggestion.to.id &&
+                    selected?.amount_minor === suggestion.amount_minor
+                  return (
+                    <button
+                      aria-pressed={active}
+                      className={cn(
+                        "flex w-full items-center gap-2.5 rounded-lg border border-border px-3 py-2 text-left text-sm transition-colors hover:bg-muted",
+                        active && "border-primary/40 bg-accent/50"
+                      )}
+                      key={`${suggestion.from.id}-${suggestion.to.id}-${suggestion.currency}-${suggestion.group_id ?? "direct"}`}
+                      onClick={() => applySuggestion(suggestion)}
+                      type="button"
+                    >
+                      <PersonAvatar
+                        id={line.other.id}
+                        isPlaceholder={line.other.is_placeholder}
+                        name={line.other.name}
+                        size="sm"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="block">
+                          {line.beforeName ? `${line.beforeName} ` : null}
+                          <span className="font-medium">{line.other.name}</span>
+                          {line.afterName ? ` ${line.afterName} ` : " "}
+                          <Money
+                            amountMinor={suggestion.amount_minor}
+                            className="font-medium"
+                            currency={suggestion.currency}
+                            tone={line.iOwe ? "owe" : "owed"}
+                          />
+                        </span>
+                        <span className="block text-muted-foreground text-xs">
+                          {suggestion.group_id
+                            ? (groups.find(
+                                (group) => group.id === suggestion.group_id
+                              )?.name ?? "Group")
+                            : "Direct"}
+                        </span>
+                      </span>
+                      <ArrowRight className="size-4 text-muted-foreground" />
+                    </button>
+                  )
+                })
+              )}
+              <Button
+                onClick={startManual}
+                size="sm"
+                type="button"
+                variant={manual ? "secondary" : "ghost"}
+              >
+                Record a manual payment
+              </Button>
+            </div>
+          ) : null}
+
+          {formVisible ? (
+            <div className="space-y-3 rounded-[10px] border border-border bg-muted/20 p-3">
+              <div className="grid grid-cols-[1fr_auto_1fr] items-end gap-2">
+                <PersonSelect
+                  disabledId={toId}
+                  label="From"
+                  onChange={setFromId}
+                  people={
+                    manual || editing
+                      ? manualPeople
+                      : [
+                          ...(selected ? [selected.from] : []),
+                          ...manualPeople.filter(
+                            (person) => person.id !== selected?.from.id
+                          ),
+                        ]
+                  }
+                  value={fromId}
+                />
+                <ArrowRight className="mb-2.5 size-4 text-muted-foreground" />
+                <PersonSelect
+                  disabledId={fromId}
+                  label="To"
+                  onChange={setToId}
+                  people={
+                    manual || editing
+                      ? manualPeople
+                      : [
+                          ...(selected ? [selected.to] : []),
+                          ...manualPeople.filter(
+                            (person) => person.id !== selected?.to.id
+                          ),
+                        ]
+                  }
+                  value={toId}
+                />
+              </div>
+
+              <div className="grid grid-cols-[1fr_7rem] gap-2">
+                <div className="block space-y-1">
+                  <span className="block font-medium text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+                    Amount
+                  </span>
+                  <Input
+                    aria-label="Amount"
+                    className="h-10 font-mono"
+                    inputMode="decimal"
+                    onChange={(event) => setAmount(event.target.value)}
+                    placeholder="0.00"
+                    value={amount}
+                  />
+                </div>
+                <div className="block space-y-1">
+                  <span className="block font-medium text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+                    Currency
+                  </span>
+                  <select
+                    aria-label="Currency"
+                    className="h-10 w-full rounded-md border border-input bg-card px-2 font-mono text-sm"
+                    onChange={(event) => setCurrency(event.target.value)}
+                    value={effectiveCurrency}
+                  >
+                    {CURRENCY_OPTIONS.map((option) => (
+                      <option key={option.code} value={option.code}>
+                        {option.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-muted-foreground">
+                  {amountResult.ok
+                    ? `= ${formatMoney(amountResult.amountMinor, effectiveCurrency)}`
+                    : "Partial payments are fine."}
+                </span>
+                {selected && amountResult.ok ? (
+                  <button
+                    className="text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                    onClick={() =>
+                      setAmount(
+                        fromMinor(selected.amount_minor, selected.currency)
+                      )
+                    }
+                    type="button"
+                  >
+                    Use full $
+                    {formatMoney(selected.amount_minor, selected.currency)}
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="block space-y-1">
+                  <span className="block font-medium text-[10px] text-muted-foreground uppercase tracking-[0.14em]">
+                    Date
+                  </span>
+                  <input
+                    aria-label="Payment date"
+                    className="h-10 w-full rounded-md border border-input bg-card px-2 text-sm"
+                    onChange={(event) => setDate(event.target.value)}
+                    type="date"
+                    value={date}
+                  />
+                </div>
+                <div className="flex items-end gap-1 pb-0.5">
+                  <Button
+                    onClick={() => setDate(today)}
+                    size="xs"
+                    type="button"
+                    variant={date === today ? "secondary" : "ghost"}
+                  >
+                    Today
+                  </Button>
+                  <Button
+                    onClick={() => setDate(offsetDateISO(-1))}
+                    size="xs"
+                    type="button"
+                    variant={date === offsetDateISO(-1) ? "secondary" : "ghost"}
+                  >
+                    Yesterday
+                  </Button>
+                </div>
+              </div>
+
+              <Input
+                aria-label="Note"
+                className="h-10"
+                onChange={(event) => setNotes(event.target.value)}
+                placeholder="Note (optional)"
+                value={notes}
+              />
+              {error ? (
+                <p className="text-destructive text-xs">{error}</p>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        <DialogFooter className="shrink-0 flex-row justify-end border-border border-t px-5 py-3">
+          <Button onClick={onClose} type="button" variant="outline">
+            Cancel
+          </Button>
+          <Button disabled={saving || !canSubmit} onClick={save} type="button">
+            {saving ? <Loader2 className="animate-spin" /> : null}
+            {editing ? "Save payment" : "Record payment"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

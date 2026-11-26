@@ -1,0 +1,304 @@
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query"
+import { Activity as ActivityIcon, ChevronRight, Sparkles } from "lucide-react"
+import { useEffect, useRef } from "react"
+import { Link, useOutletContext } from "react-router"
+import { EmptyState } from "~/components/empty-state"
+import { Money } from "~/components/money"
+import { PersonAvatar } from "~/components/person-avatar"
+import { Badge } from "~/components/ui/badge"
+import { Button } from "~/components/ui/button"
+import { useExpenseEditor } from "~/features/expense-editor/editor-context"
+import type { getV1ActivityResponse } from "~/generated/api/client"
+import {
+  getGetV1ActivityQueryKey,
+  getV1Activity,
+  usePostV1ActivityRead,
+} from "~/generated/api/client"
+import type { ActivityBody } from "~/generated/api/model"
+import { successData } from "~/lib/api-response"
+import { cn } from "~/lib/utils"
+import type { AppShellContext } from "~/routes/app-layout"
+
+import {
+  activityEffect,
+  activityTimeLabel,
+  describeActivity,
+  groupActivitiesByDay,
+  unreadActivityIds,
+} from "./activity"
+
+function ActorAvatar({ activity }: { activity: ActivityBody }) {
+  if (!activity.actor) {
+    return (
+      <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+        <ActivityIcon className="size-4" />
+      </span>
+    )
+  }
+
+  return (
+    <PersonAvatar
+      id={activity.actor.id}
+      isPlaceholder={activity.actor.is_placeholder}
+      name={activity.actor.name}
+    />
+  )
+}
+
+function ActivityRow({
+  activity,
+  meId,
+  defaultCurrency,
+}: {
+  activity: ActivityBody
+  meId: string
+  defaultCurrency: string
+}) {
+  const segments = describeActivity(activity, meId)
+  const effect = activityEffect(activity, defaultCurrency)
+
+  const content = (
+    <div
+      className={cn(
+        "flex items-start gap-3 px-4 py-3 transition-colors sm:py-3.5",
+        !activity.read && "border-primary border-l-2 pl-[calc(1rem-2px)]"
+      )}
+    >
+      <ActorAvatar activity={activity} />
+      <div className="min-w-0 flex-1">
+        <p className="text-sm leading-snug">
+          {segments.map((segment) =>
+            segment.emphasis ? (
+              <strong className="font-medium" key={segment.id}>
+                {segment.text}
+              </strong>
+            ) : (
+              <span key={segment.id}>{segment.text}</span>
+            )
+          )}
+        </p>
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+          <time dateTime={activity.created_at}>
+            {activityTimeLabel(activity.created_at)}
+          </time>
+          {effect && (
+            <span className="inline-flex items-center gap-1">
+              <span aria-hidden>·</span>
+              <span
+                className={
+                  effect.label === "you lent" || effect.label === "you received"
+                    ? "text-owed"
+                    : "text-owe"
+                }
+              >
+                {effect.label}
+              </span>
+              <Money
+                amountMinor={effect.amountMinor}
+                currency={effect.currency}
+                tone={
+                  effect.label === "you lent" || effect.label === "you received"
+                    ? "owed"
+                    : "owe"
+                }
+              />
+            </span>
+          )}
+          {activity.via_agent && (
+            <Badge className="ml-0.5" variant="outline">
+              <Sparkles />
+              via agent
+            </Badge>
+          )}
+          {!activity.read && <span className="sr-only">Unread</span>}
+        </div>
+      </div>
+      {activity.expense_id && (
+        <ChevronRight className="mt-1.5 size-4 shrink-0 text-muted-foreground" />
+      )}
+    </div>
+  )
+
+  if (!activity.expense_id) {
+    return content
+  }
+
+  return (
+    <Link
+      className="block hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+      to={`?expense=${activity.expense_id}`}
+    >
+      {content}
+    </Link>
+  )
+}
+
+export function ActivityView() {
+  const { shell } = useOutletContext<AppShellContext>()
+  const { openExpenseEditor } = useExpenseEditor()
+  const queryClient = useQueryClient()
+  const markRead = usePostV1ActivityRead()
+  const handled = useRef(new Set<string>())
+  const loadMoreRef = useRef<HTMLDivElement | null>(null)
+
+  const query = useInfiniteQuery<
+    getV1ActivityResponse,
+    Error,
+    InfiniteData<getV1ActivityResponse>,
+    readonly unknown[],
+    string | undefined
+  >({
+    getNextPageParam: (lastPage) =>
+      successData(lastPage.data)?.next_cursor ?? undefined,
+    initialPageParam: undefined,
+    queryFn: ({ pageParam }) =>
+      getV1Activity(pageParam ? { cursor: pageParam } : undefined),
+    queryKey: getGetV1ActivityQueryKey(),
+  })
+
+  const activities =
+    query.data?.pages.flatMap(
+      (page) => successData(page.data)?.activities ?? []
+    ) ?? []
+  const days = groupActivitiesByDay(activities, new Date())
+  const unreadIds = unreadActivityIds(activities)
+  const unreadKey = unreadIds.join(",")
+
+  useEffect(() => {
+    const fresh = unreadKey
+      ? unreadKey.split(",").filter((id) => !handled.current.has(id))
+      : []
+    if (fresh.length === 0) {
+      return
+    }
+
+    const timer = window.setTimeout(() => {
+      for (const id of fresh) {
+        handled.current.add(id)
+      }
+      void markRead
+        .mutateAsync({ data: { activity_ids: fresh } })
+        .then(() => queryClient.invalidateQueries())
+        .catch(() => undefined)
+    }, 1000)
+
+    return () => window.clearTimeout(timer)
+  }, [unreadKey, markRead, queryClient])
+
+  useEffect(() => {
+    const node = loadMoreRef.current
+    if (!node || !query.hasNextPage) {
+      return
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !query.isFetchingNextPage) {
+          void query.fetchNextPage()
+        }
+      },
+      { rootMargin: "400px" }
+    )
+
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [query.hasNextPage, query.isFetchingNextPage, query.fetchNextPage])
+
+  return (
+    <div className="py-5 lg:py-8">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="font-medium text-[10px] text-primary uppercase tracking-[0.18em]">
+            Updates
+          </p>
+          <h1 className="mt-1 font-heading font-semibold text-4xl tracking-tight">
+            Activity
+          </h1>
+          <p className="mt-2 max-w-xl text-muted-foreground text-sm">
+            Expenses, payments and group changes from everyone you share with.
+          </p>
+        </div>
+      </header>
+
+      {query.isPending ? (
+        <div className="mt-6 space-y-2">
+          {[0, 1, 2, 3].map((row) => (
+            <div
+              className="flex items-start gap-3 rounded-[10px] border border-border bg-card px-4 py-3.5"
+              key={row}
+            >
+              <span className="size-8 animate-pulse rounded-full bg-muted" />
+              <div className="flex-1 space-y-2 pt-1">
+                <span className="block h-3.5 w-2/3 animate-pulse rounded-sm bg-muted" />
+                <span className="block h-3 w-24 animate-pulse rounded-sm bg-muted" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : activities.length === 0 ? (
+        <div className="mt-6">
+          <EmptyState
+            action={
+              <Button onClick={() => openExpenseEditor()}>
+                Add the first expense
+              </Button>
+            }
+            description="Add an expense or record a payment and everything that happens will land here."
+            icon={ActivityIcon}
+            title="Nothing has happened yet"
+          />
+        </div>
+      ) : (
+        <div className="mt-6 space-y-5">
+          {days.map((day) => (
+            <section key={day.key}>
+              <h2 className="px-1 pb-2 font-medium text-[10px] text-muted-foreground uppercase tracking-[0.16em]">
+                {day.label}
+              </h2>
+              <ul className="overflow-hidden rounded-[10px] border border-border bg-card">
+                {day.activities.map((activity) => (
+                  <li
+                    className="border-border border-b border-dashed last:border-b-0"
+                    key={activity.id}
+                  >
+                    <ActivityRow
+                      activity={activity}
+                      defaultCurrency={shell.me.defaultCurrency}
+                      meId={shell.me.id}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ))}
+
+          <div
+            className="flex flex-col items-center gap-2 py-2"
+            ref={loadMoreRef}
+          >
+            {query.hasNextPage ? (
+              <Button
+                disabled={query.isFetchingNextPage}
+                onClick={() => void query.fetchNextPage()}
+                size="sm"
+                variant="outline"
+              >
+                {query.isFetchingNextPage
+                  ? "Loading older activity..."
+                  : "Load older activity"}
+              </Button>
+            ) : (
+              <p className="text-muted-foreground text-xs">
+                That is everything for now.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
