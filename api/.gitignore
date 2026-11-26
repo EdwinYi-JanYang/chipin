@@ -1,0 +1,7 @@
+# Build output (make build, make lint, air)
+bin/
+tmp/
+
+# Local runtime data
+data/
+*.log

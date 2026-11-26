@@ -57,9 +57,14 @@ Payment: payer = sender, single share = receiver, both = total, `split_method = 
 Inputs are ledger entries (non-deleted expenses and payments) with payers and shares.
 
 - **Net** for person P in currency C = Σ paid − Σ owed over entries in that currency.
-- **Pairwise edges** of one entry: for each participant p and payer q with p ≠ q,
-  p owes q `Allocate(owed_p, weights = paid amounts of payers)` for q. Edges between the same
-  pair in the same currency net against each other.
+- **Pairwise edges** of one entry: build the matrix M[p][q] = what participant p owes payer q,
+  with exact value `owed_p * paid_q / total`. Round it so every row sums to `owed_p` and every
+  column sums to `paid_q` exactly (controlled rounding): start from the floors, then hand out the
+  leftover units, at most one per cell, preferring the largest fractional remainders (ties by
+  lower participant id, then lower payer id); when the greedy pass cannot place a unit, finish
+  with augmenting paths (max-flow over row → cell → column with capacity 1) so a solution is
+  always found, deterministically. Drop the diagonal (p = q). Edges between the same pair in the
+  same currency net against each other. With one payer this equals the plain shares.
 - **Group debts**: if `simplify_debts` is on, run greedy minimum cash flow on the members' nets
   per currency (repeatedly pair the largest debtor with the largest creditor; ties by lower
   person id). If off, use the netted pairwise edges of the group's entries.
@@ -71,7 +76,7 @@ These definitions make the friend view, group view and dashboard agree.
 
 ## Categories (`internal/domain/category`)
 
-Fixed list, each with `id`, `label`, `section`, `icon` (lucide icon name):
+Fixed list, each with `id`, `label`, `section` (section id), `section_label`, `icon` (lucide icon name). Section ids: `food`, `home`, `transport`, `travel`, `life`, `entertainment`, `other`.
 
 - Food & drink: `dining` (utensils), `groceries` (shopping-basket), `drinks` (wine), `coffee` (coffee)
 - Home: `rent` (house), `utilities` (plug), `internet` (wifi), `household` (spray-can), `furniture` (sofa), `maintenance` (wrench), `pets` (paw-print)
@@ -81,7 +86,7 @@ Fixed list, each with `id`, `label`, `section`, `icon` (lucide icon name):
 - Entertainment: `entertainment` (clapperboard), `games` (gamepad-2), `sports` (dumbbell), `music` (music)
 - Other: `general` (receipt), `payment` (hand-coins, payments only)
 
-`Guess(description string) Category` maps keywords (case-insensitive, word match) to a category,
+`Guess(description string) ID` maps keywords (case-insensitive, word match) to a category,
 for example uber/lyft/taxi→taxi, airbnb/hotel/hostel→lodging, costco/groceries/supermarket→groceries,
 netflix/spotify→subscriptions, pizza/dinner/lunch/restaurant/sushi→dining, beer/bar/wine→drinks,
 gas/petrol/fuel→fuel, rent→rent, hydro/electric/water bill→utilities. Unknown → `general`.
@@ -208,7 +213,7 @@ created_by: Person, updated_by: Person, created_at, updated_at, deleted_at }`.
   `DELETE /v1/recurring/{id}` stops it. A background loop in the API (every 15 minutes, and at
   start) creates due expenses by copying the template with the due date and advances `next_date`
   until it is in the future.
-- `GET /v1/categories` → `{ categories: [{ id, label, section, icon }] }`.
+- `GET /v1/categories` → `{ categories: [{ id, label, section, section_label, icon }] }`.
 
 Validation errors return 422 with Huma's error model; the `detail` names the rule, such as
 `"split percents add up to 99.5, not 100"` or `"payers paid 80.00, total is 84.20"`.
