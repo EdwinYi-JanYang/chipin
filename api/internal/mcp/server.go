@@ -84,21 +84,26 @@ func registerTool[In, Out any](
 	})
 }
 
+// ChipIn tools only touch the caller's own ledger, never an open world of
+// external entities.
+var (
+	notDestructive = false
+	closedWorld    = false
+)
+
 func readOnlyTool(name, description string) *sdk.Tool {
 	return &sdk.Tool{
 		Name:        name,
 		Description: description,
-		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: &closedWorld},
 	}
 }
 
 func writeTool(name, description string, idempotent bool) *sdk.Tool {
-	notDestructive := false
-
 	return &sdk.Tool{
 		Name:        name,
 		Description: description,
-		Annotations: &sdk.ToolAnnotations{DestructiveHint: &notDestructive, IdempotentHint: idempotent},
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: &notDestructive, IdempotentHint: idempotent, OpenWorldHint: &closedWorld},
 	}
 }
 
@@ -108,7 +113,7 @@ func destructiveTool(name, description string) *sdk.Tool {
 	return &sdk.Tool{
 		Name:        name,
 		Description: description,
-		Annotations: &sdk.ToolAnnotations{DestructiveHint: &destructive},
+		Annotations: &sdk.ToolAnnotations{DestructiveHint: &destructive, OpenWorldHint: &closedWorld},
 	}
 }
 

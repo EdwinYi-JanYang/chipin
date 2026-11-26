@@ -25,6 +25,18 @@ func personLabel(user domainuser.User, actorID uuid.UUID) string {
 	return strings.TrimSpace(user.Name)
 }
 
+// personViewLabel names a person from a view.
+func personViewLabel(person PersonView, actorID uuid.UUID) string {
+	if person.ID == actorID.String() {
+		return you
+	}
+	if strings.TrimSpace(person.Name) == "" {
+		return "unknown person"
+	}
+
+	return strings.TrimSpace(person.Name)
+}
+
 // joinLabels renders a list as "a, b and c".
 func joinLabels(labels []string) string {
 	switch len(labels) {
@@ -66,41 +78,57 @@ func payerPhrase(payers []domainexpense.Payer, actorID uuid.UUID) string {
 	return joinLabels(labels) + " paid"
 }
 
-// sharePhrase lists what each person owes: "Sam Chen owes 28.07, you owe 28.07".
+// sharePhrase lists what each person's share costs: "28.07 each" or "shares:
+// you 28.06, Sam Chen 28.07". A share is not a debt, because the payers may be
+// owed money themselves.
 func sharePhrase(shares []domainexpense.Share, currency money.Currency, actorID uuid.UUID) string {
-	if len(shares) == 0 {
-		return "nobody owes anything"
-	}
 	labels := make([]string, 0, len(shares))
-	for _, share := range shares {
-		verb := " owes "
-		if share.Person.ID == actorID {
-			verb = " owe "
+	common := ""
+	equal := len(shares) > 1
+	for i, share := range shares {
+		amount := decimalAmount(share.OwedMinor, currency)
+		if i == 0 {
+			common = amount
 		}
-		labels = append(labels, personLabel(share.Person, actorID)+verb+decimalAmount(share.OwedMinor, currency))
+		if amount != common {
+			equal = false
+		}
+		labels = append(labels, personLabel(share.Person, actorID)+" "+amount)
 	}
 
-	return strings.Join(labels, ", ")
+	return composeShares(labels, common, equal)
 }
 
 // shareViewPhrase lists the computed shares of a dry run the way sharePhrase
 // lists stored ones.
 func shareViewPhrase(shares []ShareView, actorID uuid.UUID) string {
-	if len(shares) == 0 {
-		return "nobody owes anything"
-	}
 	labels := make([]string, 0, len(shares))
-	for _, share := range shares {
-		label := personName(share.Person)
-		verb := " owes "
-		if share.Person.ID == actorID.String() {
-			label = you
-			verb = " owe "
+	common := ""
+	equal := len(shares) > 1
+	for i, share := range shares {
+		if i == 0 {
+			common = share.Owed
 		}
-		labels = append(labels, label+verb+share.Owed)
+		if share.Owed != common {
+			equal = false
+		}
+		labels = append(labels, personViewLabel(share.Person, actorID)+" "+share.Owed)
 	}
 
-	return strings.Join(labels, ", ")
+	return composeShares(labels, common, equal)
+}
+
+// composeShares says "15.00 each" for an even split and lists the shares
+// otherwise.
+func composeShares(labels []string, common string, equal bool) string {
+	switch {
+	case len(labels) == 0:
+		return "nobody owes anything"
+	case equal:
+		return common + " each"
+	default:
+		return "shares: " + strings.Join(labels, ", ")
+	}
 }
 
 // expensePhrase describes an expense in one clause: description, total, currency

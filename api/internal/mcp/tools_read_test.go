@@ -324,7 +324,7 @@ func TestGetExpense(t *testing.T) {
 
 	result, out, err := m.toolset().getExpense(m.ctx(), m.call(t), getExpenseArgs{ExpenseID: testExpenseID.String()})
 	require.NoError(t, err)
-	wantSentence := "\"Dinner\" 84.20 EUR in Lisbon trip on 2026-11-20 (dining): you paid; you owe 28.06, Sam Chen owes 28.07, Grandma owes 28.07. 1 comment."
+	wantSentence := "\"Dinner\" 84.20 EUR in Lisbon trip on 2026-11-20 (dining): you paid; shares: you 28.06, Sam Chen 28.07, Grandma 28.07. 1 comment."
 	if diff := cmp.Diff(wantSentence, textOf(t, result)); diff != "" {
 		t.Errorf("sentence mismatch (-want +got):\n%s", diff)
 	}

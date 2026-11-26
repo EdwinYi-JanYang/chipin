@@ -153,6 +153,8 @@ func paymentError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, domainexpense.ErrExpenseNotFound):
 		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "payment not found")
+	case errors.Is(err, domainexpense.ErrExpenseDeleted):
+		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "this expense is deleted; restore it first")
 	case errors.Is(err, domainexpense.ErrGroupNotFound):
 		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "group not found")
 	case errors.Is(err, domainexpense.ErrPersonNotInGroup):

@@ -4,6 +4,7 @@ import "errors"
 
 var (
 	ErrExpenseNotFound    = errors.New("expense not found")
+	ErrExpenseDeleted     = errors.New("expense is deleted")
 	ErrCommentNotFound    = errors.New("comment not found")
 	ErrScheduleNotFound   = errors.New("recurring schedule not found")
 	ErrExpenseForbidden   = errors.New("not allowed to see this expense")

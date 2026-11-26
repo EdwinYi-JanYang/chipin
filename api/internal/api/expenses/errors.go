@@ -15,6 +15,8 @@ func expenseError(ctx context.Context, err error) error {
 	switch {
 	case errors.Is(err, domainexpense.ErrExpenseNotFound), errors.Is(err, domainexpense.ErrExpenseForbidden):
 		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "expense not found")
+	case errors.Is(err, domainexpense.ErrExpenseDeleted):
+		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "this expense is deleted; restore it first")
 	case errors.Is(err, domainexpense.ErrCommentNotFound), errors.Is(err, domainexpense.ErrCommentNotAuthor):
 		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "comment not found")
 	case errors.Is(err, domainexpense.ErrGroupNotFound):

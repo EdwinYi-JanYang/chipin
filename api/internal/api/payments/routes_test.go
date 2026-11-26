@@ -203,3 +203,30 @@ func TestUpdatePaymentNotFound(t *testing.T) {
 		Key:    sharedapi.ErrorKeyNotFound,
 	}, body))
 }
+
+func TestUpdateDeletedPaymentConflict(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := paymentsapi.NewPaymentServiceMock(t)
+	authService.EXPECT().Authenticate(mock.Anything, mock.Anything).Return(authservice.AuthenticateOutput{User: alex}, nil)
+	service.EXPECT().UpdatePayment(mock.Anything, mock.Anything).Return(domainexpense.Expense{}, fmt.Errorf("update payment: %w", domainexpense.ErrExpenseDeleted))
+
+	handler := newHandler(t, service, authService)
+
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodPut, "/v1/payments/"+uid(1).String(), map[string]any{
+		"from_person_id": alex.ID.String(),
+		"to_person_id":   sam.ID.String(),
+		"currency":       "USD",
+		"amount_minor":   5000,
+		"date":           "2026-11-20",
+	}, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusConflict, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusConflict,
+		Title:  "Conflict",
+		Detail: "this expense is deleted; restore it first",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}

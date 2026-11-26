@@ -108,7 +108,7 @@ func adjustments(amounts ...amountFixture) []participantFixture {
 func shares(values ...valueFixture) []participantFixture {
 	participants := make([]participantFixture, 0, len(values))
 	for _, value := range values {
-		participants = append(participants, participantFixture{name: value.name, value: value.value})
+		participants = append(participants, participantFixture(value))
 	}
 
 	return participants
@@ -125,7 +125,7 @@ func paid(name string) []payerFixture {
 func paidBy(amounts ...amountFixture) []payerFixture {
 	payers := make([]payerFixture, 0, len(amounts))
 	for _, amount := range amounts {
-		payers = append(payers, payerFixture{name: amount.name, minor: amount.minor})
+		payers = append(payers, payerFixture(amount))
 	}
 
 	return payers

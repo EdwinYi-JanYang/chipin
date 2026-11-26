@@ -585,3 +585,154 @@ func TestPreviewExpenseAcceptsNullGroup(t *testing.T) {
 	resp := apitest.DoJSON(t, handler, http.MethodPost, "/v1/expenses/preview", request, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 }
+
+func sampleDeletedExpense() domainexpense.Expense {
+	deleted := sampleExpense()
+	deleted.DeletedAt = time.Date(2026, time.November, 21, 9, 0, 0, 0, time.UTC)
+	deleted.UpdatedAt = deleted.DeletedAt
+
+	return deleted
+}
+
+func expectedDeletedExpenseBody() expensetransport.Expense {
+	body := expectedExpenseBody()
+	deletedAt := "2026-11-21T09:00:00Z"
+	body.UpdatedAt = deletedAt
+	body.DeletedAt = &deletedAt
+
+	return body
+}
+
+func TestGetDeletedExpenseReturnsBody(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().GetExpense(mock.Anything, expenseservice.GetExpenseInput{Actor: alex, ExpenseID: uid(1)}).Return(sampleDeletedExpense(), nil)
+
+	handler := newHandler(t, service, authService)
+
+	var body expensetransport.Expense
+	resp := apitest.DoJSON(t, handler, http.MethodGet, "/v1/expenses/"+uid(1).String(), nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Empty(t, cmp.Diff(expectedDeletedExpenseBody(), body))
+}
+
+func TestUpdateDeletedExpenseConflict(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().UpdateExpense(mock.Anything, mock.Anything).Return(domainexpense.Expense{}, fmt.Errorf("update expense: %w", domainexpense.ErrExpenseDeleted))
+
+	handler := newHandler(t, service, authService)
+
+	request := map[string]any{
+		"group_id":    uid(2).String(),
+		"description": "Dinner at Lupa",
+		"category":    "dining",
+		"currency":    "USD",
+		"total_minor": 8420,
+		"date":        "2026-11-20",
+		"payers":      []map[string]any{{"person_id": alex.ID.String(), "paid_minor": 8420}},
+		"split":       map[string]any{"method": "equal", "participants": []map[string]any{{"person_id": alex.ID.String()}}},
+	}
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodPut, "/v1/expenses/"+uid(1).String(), request, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusConflict, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusConflict,
+		Title:  "Conflict",
+		Detail: "this expense is deleted; restore it first",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}
+
+func TestDeleteDeletedExpenseConflict(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().DeleteExpense(mock.Anything, mock.Anything).Return(domainexpense.Expense{}, domainexpense.ErrExpenseDeleted)
+
+	handler := newHandler(t, service, authService)
+
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodDelete, "/v1/expenses/"+uid(1).String(), nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusConflict, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusConflict,
+		Title:  "Conflict",
+		Detail: "this expense is deleted; restore it first",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}
+
+func TestAddCommentOnDeletedExpenseConflict(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().AddComment(mock.Anything, mock.Anything).Return(domainexpense.Comment{}, domainexpense.ErrExpenseDeleted)
+
+	handler := newHandler(t, service, authService)
+
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodPost, "/v1/expenses/"+uid(1).String()+"/comments", map[string]string{"body": "hello"}, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusConflict, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusConflict,
+		Title:  "Conflict",
+		Detail: "this expense is deleted; restore it first",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}
+
+func TestGetDeletedExpenseComments(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	created := time.Date(2026, time.November, 20, 11, 0, 0, 0, time.UTC)
+	comment := domainexpense.Comment{ID: uid(7), ExpenseID: uid(1), Author: sam, Body: "still here", CreatedAt: created}
+	service.EXPECT().ListComments(mock.Anything, expenseservice.ListCommentsInput{Actor: alex, ExpenseID: uid(1)}).Return([]domainexpense.Comment{comment}, nil)
+
+	handler := newHandler(t, service, authService)
+
+	var body expensesapi.ListCommentsResponseBody
+	resp := apitest.DoJSON(t, handler, http.MethodGet, "/v1/expenses/"+uid(1).String()+"/comments", nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Empty(t, cmp.Diff(expensesapi.ListCommentsResponseBody{Comments: []expensesapi.CommentBody{{
+		ID:        uid(7).String(),
+		Author:    person(sam),
+		Body:      "still here",
+		CreatedAt: "2026-11-20T11:00:00Z",
+	}}}, body))
+}
+
+func TestGetDeletedExpenseReceipt(t *testing.T) {
+	t.Parallel()
+
+	authService := sharedapi.NewAuthServiceMock(t)
+	service := expensesapi.NewExpenseServiceMock(t)
+	expectAuthenticated(authService, alex)
+	service.EXPECT().OpenReceipt(mock.Anything, expenseservice.OpenReceiptInput{Actor: alex, ExpenseID: uid(1)}).Return(expenseservice.ReceiptFile{
+		ContentType: "image/png",
+		Reader:      io.NopCloser(bytes.NewReader([]byte("png-bytes"))),
+	}, nil)
+
+	handler := newHandler(t, service, authService)
+
+	resp := apitest.DoRaw(t, handler, http.MethodGet, "/v1/expenses/"+uid(1).String()+"/receipt", nil, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	defer func() { require.NoError(t, resp.Body.Close()) }()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Equal(t, "image/png", resp.Header.Get("Content-Type"))
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, []byte("png-bytes"), data)
+}

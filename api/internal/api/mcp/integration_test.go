@@ -245,7 +245,7 @@ func callTool[Out any](t *testing.T, session *sdk.ClientSession, name string, ar
 	return decodeStructured[Out](t, result), sentenceOf(t, result)
 }
 
-func TestMCPList[mcpserver.SettleUpView]ToolsAndOperatesChipIn(t *testing.T) {
+func TestMCPListsToolsAndOperatesChipIn(t *testing.T) {
 	t.Parallel()
 
 	srv := newServer(t)
@@ -322,7 +322,7 @@ func TestMCPList[mcpserver.SettleUpView]ToolsAndOperatesChipIn(t *testing.T) {
 	require.Equal(t, shares[samID], friendAmount(t, balances.Balances, samID))
 	require.Equal(t, shares[grandmaID], friendAmount(t, balances.Balances, grandmaID))
 
-	suggested, _ := callTool[mcpserver.SettleUpSuggestionsResult](t, session, "settle_up_suggestions", map[string]any{"group": "Lisbon trip"})
+	suggested, _ := callTool[mcpserver.SettleUpView](t, session, "settle_up_suggestions", map[string]any{"group": "Lisbon trip"})
 	require.Len(t, suggested.Suggestions, 2)
 	for _, suggestion := range suggested.Suggestions {
 		require.Equal(t, "USD", suggestion.Currency)
@@ -343,7 +343,7 @@ func TestMCPList[mcpserver.SettleUpView]ToolsAndOperatesChipIn(t *testing.T) {
 	require.Equal(t, "0.00", friendAmount(t, afterPayment.Balances, samID))
 	require.Equal(t, shares[grandmaID], friendAmount(t, afterPayment.Balances, grandmaID))
 
-	suggestions, _ := callTool[mcpserver.SettleUpSuggestionsResult](t, session, "settle_up_suggestions", map[string]any{"group": "Lisbon trip"})
+	suggestions, _ := callTool[mcpserver.SettleUpView](t, session, "settle_up_suggestions", map[string]any{"group": "Lisbon trip"})
 	require.Len(t, suggestions.Suggestions, 1)
 	require.Equal(t, shares[grandmaID], suggestions.Suggestions[0].Amount)
 	require.Equal(t, grandmaID, suggestions.Suggestions[0].From.ID)

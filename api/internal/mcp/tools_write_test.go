@@ -150,7 +150,7 @@ func TestAddExpenseFillsDefaultsInGroup(t *testing.T) {
 		Date:        "2026-11-20",
 	})
 	require.NoError(t, err)
-	wantSentence := "Added \"Dinner\" 84.20 EUR in Lisbon trip: you paid; you owe 28.06, Sam Chen owes 28.07, Grandma owes 28.07."
+	wantSentence := "Added \"Dinner\" 84.20 EUR in Lisbon trip: you paid; shares: you 28.06, Sam Chen 28.07, Grandma 28.07."
 	if diff := cmp.Diff(wantSentence, textOf(t, result)); diff != "" {
 		t.Errorf("sentence mismatch (-want +got):\n%s", diff)
 	}
@@ -212,7 +212,7 @@ func TestAddExpenseDirectDefaultsToCallerAndNamedFriends(t *testing.T) {
 		Payers:      []PayerArg{{Person: "Sam Chen", Amount: "30.00"}},
 	})
 	require.NoError(t, err)
-	if diff := cmp.Diff("Added \"Taxi\" 30.00 USD: Sam Chen paid; you owe 15.00, Sam Chen owes 15.00.", textOf(t, result)); diff != "" {
+	if diff := cmp.Diff("Added \"Taxi\" 30.00 USD: Sam Chen paid; 15.00 each.", textOf(t, result)); diff != "" {
 		t.Errorf("sentence mismatch (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff("30.00", out.Expense.Total); diff != "" {
@@ -272,7 +272,7 @@ func TestAddExpenseDryRunComputesSharesWithoutSaving(t *testing.T) {
 		DryRun:      true,
 	})
 	require.NoError(t, err)
-	wantSentence := "Would add \"Dinner\" 84.20 EUR in Lisbon trip: you paid; you owe 28.06, Sam Chen owes 28.07, Grandma owes 28.07. Nothing was saved."
+	wantSentence := "Would add \"Dinner\" 84.20 EUR in Lisbon trip: you paid; shares: you 28.06, Sam Chen 28.07, Grandma 28.07. Nothing was saved."
 	if diff := cmp.Diff(wantSentence, textOf(t, result)); diff != "" {
 		t.Errorf("sentence mismatch (-want +got):\n%s", diff)
 	}

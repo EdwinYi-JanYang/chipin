@@ -177,7 +177,7 @@ func (s *ExpenseServiceImpl) CreateExpense(ctx context.Context, input CreateExpe
 
 func (s *ExpenseServiceImpl) UpdateExpense(ctx context.Context, input UpdateExpenseInput) (domainexpense.Expense, error) {
 	now := time.Now().UTC()
-	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	existing, err := s.loadMutable(ctx, input.Actor.ID, input.ExpenseID)
 	if err != nil {
 		return domainexpense.Expense{}, err
 	}
@@ -215,8 +215,10 @@ func (s *ExpenseServiceImpl) UpdateExpense(ctx context.Context, input UpdateExpe
 	return updated, nil
 }
 
+// GetExpense reads one expense, including a soft-deleted one so the detail
+// sheet can offer Restore.
 func (s *ExpenseServiceImpl) GetExpense(ctx context.Context, input GetExpenseInput) (domainexpense.Expense, error) {
-	return s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	return s.load(ctx, input.Actor.ID, input.ExpenseID, true)
 }
 
 func (s *ExpenseServiceImpl) ListExpenses(ctx context.Context, input ListExpensesInput) (domainexpense.Page, error) {
@@ -239,7 +241,7 @@ func (s *ExpenseServiceImpl) ListExpenses(ctx context.Context, input ListExpense
 
 func (s *ExpenseServiceImpl) DeleteExpense(ctx context.Context, input DeleteExpenseInput) (domainexpense.Expense, error) {
 	now := time.Now().UTC()
-	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	existing, err := s.loadMutable(ctx, input.Actor.ID, input.ExpenseID)
 	if err != nil {
 		return domainexpense.Expense{}, err
 	}
@@ -335,7 +337,7 @@ func (s *ExpenseServiceImpl) CreatePayment(ctx context.Context, input CreatePaym
 
 func (s *ExpenseServiceImpl) UpdatePayment(ctx context.Context, input UpdatePaymentInput) (domainexpense.Expense, error) {
 	now := time.Now().UTC()
-	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	existing, err := s.loadMutable(ctx, input.Actor.ID, input.ExpenseID)
 	if err != nil {
 		return domainexpense.Expense{}, err
 	}
@@ -368,7 +370,7 @@ func (s *ExpenseServiceImpl) UpdatePayment(ctx context.Context, input UpdatePaym
 }
 
 func (s *ExpenseServiceImpl) ListComments(ctx context.Context, input ListCommentsInput) ([]domainexpense.Comment, error) {
-	if _, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false); err != nil {
+	if _, err := s.load(ctx, input.Actor.ID, input.ExpenseID, true); err != nil {
 		return nil, err
 	}
 	comments, err := s.repository.ListComments(ctx, input.ExpenseID)
@@ -385,7 +387,7 @@ func (s *ExpenseServiceImpl) AddComment(ctx context.Context, input AddCommentInp
 	if body == "" || utf8.RuneCountInString(body) > domainexpense.MaxCommentLength {
 		return domainexpense.Comment{}, fmt.Errorf("%w must be between 1 and %d characters", domainexpense.ErrInvalidComment, domainexpense.MaxCommentLength)
 	}
-	expense, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	expense, err := s.loadMutable(ctx, input.Actor.ID, input.ExpenseID)
 	if err != nil {
 		return domainexpense.Comment{}, err
 	}
@@ -416,7 +418,7 @@ func (s *ExpenseServiceImpl) AddComment(ctx context.Context, input AddCommentInp
 }
 
 func (s *ExpenseServiceImpl) DeleteComment(ctx context.Context, input DeleteCommentInput) error {
-	if _, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false); err != nil {
+	if _, err := s.loadMutable(ctx, input.Actor.ID, input.ExpenseID); err != nil {
 		return err
 	}
 	comment, err := s.repository.GetComment(ctx, input.ExpenseID, input.CommentID)
@@ -439,7 +441,7 @@ func (s *ExpenseServiceImpl) DeleteComment(ctx context.Context, input DeleteComm
 }
 
 func (s *ExpenseServiceImpl) SetReceipt(ctx context.Context, input SetReceiptInput) (domainexpense.Expense, error) {
-	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	existing, err := s.loadMutable(ctx, input.Actor.ID, input.ExpenseID)
 	if err != nil {
 		return domainexpense.Expense{}, err
 	}
@@ -467,7 +469,7 @@ func (s *ExpenseServiceImpl) SetReceipt(ctx context.Context, input SetReceiptInp
 }
 
 func (s *ExpenseServiceImpl) OpenReceipt(ctx context.Context, input OpenReceiptInput) (ReceiptFile, error) {
-	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, true)
 	if err != nil {
 		return ReceiptFile{}, err
 	}
@@ -483,7 +485,7 @@ func (s *ExpenseServiceImpl) OpenReceipt(ctx context.Context, input OpenReceiptI
 }
 
 func (s *ExpenseServiceImpl) DeleteReceipt(ctx context.Context, input DeleteReceiptInput) (domainexpense.Expense, error) {
-	existing, err := s.load(ctx, input.Actor.ID, input.ExpenseID, false)
+	existing, err := s.loadMutable(ctx, input.Actor.ID, input.ExpenseID)
 	if err != nil {
 		return domainexpense.Expense{}, err
 	}
@@ -623,6 +625,20 @@ func (s *ExpenseServiceImpl) peopleByID(ctx context.Context, ids []uuid.UUID) (m
 	}
 
 	return byID, nil
+}
+
+// loadMutable reads one expense for a write and refuses a soft-deleted one;
+// restore is the only mutation allowed on a deleted expense.
+func (s *ExpenseServiceImpl) loadMutable(ctx context.Context, actorID uuid.UUID, expenseID uuid.UUID) (domainexpense.Expense, error) {
+	existing, err := s.load(ctx, actorID, expenseID, true)
+	if err != nil {
+		return domainexpense.Expense{}, err
+	}
+	if existing.Deleted() {
+		return domainexpense.Expense{}, domainexpense.ErrExpenseDeleted
+	}
+
+	return existing, nil
 }
 
 func (s *ExpenseServiceImpl) load(ctx context.Context, actorID uuid.UUID, expenseID uuid.UUID, includeDeleted bool) (domainexpense.Expense, error) {
