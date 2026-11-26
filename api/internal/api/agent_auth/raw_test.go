@@ -546,8 +546,6 @@ func TestAgentHandlerRevoke(t *testing.T) {
 	}
 }
 
-// doJSONRequest posts a JSON body and decodes the JSON response. An empty body
-// decodes to an empty map so callers can diff the whole response shape.
 func doJSONRequest(t *testing.T, handler http.Handler, path string, body map[string]any) (map[string]any, *http.Response) {
 	t.Helper()
 

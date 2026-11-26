@@ -26,7 +26,6 @@ type guessKeyword struct {
 	id     ID
 }
 
-// guessKeywordTable holds the words Guess matches, grouped by the category they suggest.
 var guessKeywordTable = map[ID][]string{
 	Dining: {
 		"restaurant", "dinner", "lunch", "breakfast", "brunch", "pizza", "sushi", "pasta",

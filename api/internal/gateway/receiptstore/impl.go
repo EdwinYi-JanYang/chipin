@@ -16,24 +16,19 @@ import (
 	"github.com/google/uuid"
 )
 
-// MaxBytes is the largest receipt the API accepts.
 const MaxBytes int64 = 10 << 20
 
-// SaveInput is one receipt file to store for an expense.
 type SaveInput struct {
 	ExpenseID    uuid.UUID
 	PreviousPath string
 	Data         []byte
 }
 
-// Saved is the stored file name and the content type sniffed from its bytes.
 type Saved struct {
 	Path        string
 	ContentType string
 }
 
-// ReceiptStoreImpl keeps receipt files in one directory. Paths stored in the
-// database are file names relative to it.
 type ReceiptStoreImpl struct {
 	dir string
 }
@@ -71,7 +66,6 @@ func (s *ReceiptStoreImpl) Save(ctx context.Context, input SaveInput) (Saved, er
 	return Saved{Path: name, ContentType: contentType}, nil
 }
 
-// Open reads one stored receipt file.
 func (s *ReceiptStoreImpl) Open(ctx context.Context, path string) (io.ReadCloser, error) {
 	file, err := os.Open(s.path(path))
 	if err != nil {

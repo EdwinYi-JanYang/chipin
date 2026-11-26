@@ -187,6 +187,31 @@ func TestGroupsRoutes_DeleteUnsettledMember(t *testing.T) {
 	}, body))
 }
 
+func TestGroupsRoutes_UpdateNamesMissingDefaultWeightMembers(t *testing.T) {
+	t.Parallel()
+
+	service := groupsapi.NewServiceMock(t)
+	service.EXPECT().UpdateGroup(mock.Anything, mock.MatchedBy(func(input groupservice.UpdateGroupInput) bool {
+		return input.DefaultWeights != nil && len(*input.DefaultWeights) == 1
+	})).Return(groupservice.UpdateGroupOutput{}, &groupservice.MissingDefaultWeightMembersError{
+		Names: []string{"Grandma"},
+	})
+
+	handler := newHandler(t, service, newAuth(t))
+
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodPatch, "/v1/groups/"+groupID.String(), map[string]any{
+		"default_weights": []any{map[string]any{"person_id": meID.String(), "weight": 2}},
+	}, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusUnprocessableEntity,
+		Title:  "Unprocessable Entity",
+		Detail: "default_weights must include every current member: missing Grandma",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}
+
 func TestGroupsRoutes_RotateInvite(t *testing.T) {
 	t.Parallel()
 

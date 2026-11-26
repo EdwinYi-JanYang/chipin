@@ -32,14 +32,12 @@ func NewExpenseService(repository ExpenseRepository, schedules ScheduleRepositor
 	return &ExpenseServiceImpl{repository: repository, schedules: schedules, receipts: receipts}
 }
 
-// CreateExpenseInput is one expense to create on behalf of the actor.
 type CreateExpenseInput struct {
 	Actor    domainuser.User
 	ViaAgent bool
 	Expense  domainexpense.Input
 }
 
-// UpdateExpenseInput replaces every editable field of one expense.
 type UpdateExpenseInput struct {
 	Actor     domainuser.User
 	ViaAgent  bool
@@ -47,50 +45,42 @@ type UpdateExpenseInput struct {
 	Expense   domainexpense.Input
 }
 
-// GetExpenseInput reads one expense the actor can see.
 type GetExpenseInput struct {
 	Actor     domainuser.User
 	ExpenseID uuid.UUID
 }
 
-// ListExpensesInput lists one page of expenses for the actor.
 type ListExpensesInput struct {
 	Actor domainuser.User
 	Query domainexpense.ListQuery
 }
 
-// DeleteExpenseInput soft deletes one expense.
 type DeleteExpenseInput struct {
 	Actor     domainuser.User
 	ViaAgent  bool
 	ExpenseID uuid.UUID
 }
 
-// RestoreExpenseInput restores one soft-deleted expense.
 type RestoreExpenseInput struct {
 	Actor     domainuser.User
 	ViaAgent  bool
 	ExpenseID uuid.UUID
 }
 
-// PreviewExpenseInput computes the shares of an expense without saving it.
 type PreviewExpenseInput struct {
 	Expense domainexpense.Input
 }
 
-// PreviewExpenseOutput is the computed share of every participant.
 type PreviewExpenseOutput struct {
 	Shares []domainexpense.Share
 }
 
-// CreatePaymentInput records money one person sent another.
 type CreatePaymentInput struct {
 	Actor    domainuser.User
 	ViaAgent bool
 	Payment  domainexpense.PaymentInput
 }
 
-// UpdatePaymentInput replaces one recorded payment.
 type UpdatePaymentInput struct {
 	Actor     domainuser.User
 	ViaAgent  bool
@@ -98,13 +88,11 @@ type UpdatePaymentInput struct {
 	Payment   domainexpense.PaymentInput
 }
 
-// ListCommentsInput reads the comment thread of one expense.
 type ListCommentsInput struct {
 	Actor     domainuser.User
 	ExpenseID uuid.UUID
 }
 
-// AddCommentInput posts one comment on an expense.
 type AddCommentInput struct {
 	Actor     domainuser.User
 	ViaAgent  bool
@@ -112,33 +100,28 @@ type AddCommentInput struct {
 	Body      string
 }
 
-// DeleteCommentInput deletes one comment the actor wrote.
 type DeleteCommentInput struct {
 	Actor     domainuser.User
 	ExpenseID uuid.UUID
 	CommentID uuid.UUID
 }
 
-// SetReceiptInput attaches one receipt file to an expense.
 type SetReceiptInput struct {
 	Actor     domainuser.User
 	ExpenseID uuid.UUID
 	Data      []byte
 }
 
-// OpenReceiptInput streams the receipt of one expense.
 type OpenReceiptInput struct {
 	Actor     domainuser.User
 	ExpenseID uuid.UUID
 }
 
-// ReceiptFile is an open receipt stream and its sniffed content type.
 type ReceiptFile struct {
 	ContentType string
 	Reader      io.ReadCloser
 }
 
-// DeleteReceiptInput removes the receipt of one expense.
 type DeleteReceiptInput struct {
 	Actor     domainuser.User
 	ExpenseID uuid.UUID

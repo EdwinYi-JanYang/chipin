@@ -19,7 +19,6 @@ import (
 // their string form at the boundary so this package stays dependency free.
 type PersonID string
 
-// Method names how a total is divided among participants.
 type Method string
 
 const (
@@ -31,7 +30,6 @@ const (
 	MethodItemized   Method = "itemized"
 )
 
-// Valid reports whether the method is one the API accepts.
 func (m Method) Valid() bool {
 	switch m {
 	case MethodEqual, MethodExact, MethodPercent, MethodShares, MethodAdjustment, MethodItemized:
@@ -41,7 +39,6 @@ func (m Method) Valid() bool {
 	}
 }
 
-// ParseMethod validates a wire split method.
 func ParseMethod(raw string) (Method, error) {
 	method := Method(strings.TrimSpace(raw))
 	if !method.Valid() {
@@ -58,26 +55,22 @@ type Participant struct {
 	Value    string
 }
 
-// Item is one itemized line assigned to one or more people.
 type Item struct {
 	Name        string
 	AmountMinor int64
 	PersonIDs   []PersonID
 }
 
-// Payer is one person who paid part of the total.
 type Payer struct {
 	PersonID  PersonID
 	PaidMinor int64
 }
 
-// Share is one person's computed part of the total.
 type Share struct {
 	PersonID  PersonID
 	OwedMinor int64
 }
 
-// Input is a complete expense split to validate and compute.
 type Input struct {
 	Currency     money.Currency
 	Total        int64
@@ -93,13 +86,11 @@ type Result struct {
 	Shares []Share
 }
 
-// Weight is one person's exact weight in a proportional allocation.
 type Weight struct {
 	PersonID PersonID
 	Value    *big.Rat
 }
 
-// Compute validates an expense split and returns each participant's share.
 func Compute(input Input) (Result, error) {
 	if input.Total <= 0 {
 		return Result{}, fmt.Errorf("%w must be positive, got %s", ErrInvalidTotal, formatMinor(input.Total, input.Currency))

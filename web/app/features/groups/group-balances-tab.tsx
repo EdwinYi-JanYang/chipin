@@ -16,6 +16,7 @@ import {
 import { Skeleton } from "~/components/ui/skeleton"
 import { usePostV1Reminders } from "~/generated/api/client"
 import type { GroupBalancesResponseBody } from "~/generated/api/model"
+import { displayName } from "~/lib/person-name"
 
 import {
   type CurrencyTotal,
@@ -79,18 +80,22 @@ function DebtRow({
           {iOwe ? (
             <>
               <span className="text-muted-foreground">You owe </span>
-              <span className="font-medium">{debt.to.name}</span>
+              <span className="font-medium">{displayName(debt.to, meId)}</span>
             </>
           ) : owesMe ? (
             <>
-              <span className="font-medium">{debt.from.name}</span>
+              <span className="font-medium">
+                {displayName(debt.from, meId)}
+              </span>
               <span className="text-muted-foreground"> owes you</span>
             </>
           ) : (
             <>
-              <span className="font-medium">{debt.from.name}</span>
+              <span className="font-medium">
+                {displayName(debt.from, meId)}
+              </span>
               <span className="text-muted-foreground"> owes </span>
-              <span className="font-medium">{debt.to.name}</span>
+              <span className="font-medium">{displayName(debt.to, meId)}</span>
             </>
           )}
         </span>
@@ -183,7 +188,6 @@ export function GroupBalancesTab({
           <ul className="divide-y divide-dashed divide-border">
             {members.map((member) => {
               const totals = memberNet(members, member.person.id)
-              const isMe = member.person.id === meId
               const canRemind = owedToMe.has(member.person.id)
 
               return (
@@ -198,10 +202,7 @@ export function GroupBalancesTab({
                   />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium text-sm">
-                      {member.person.name}
-                      {isMe ? (
-                        <span className="text-muted-foreground"> (you)</span>
-                      ) : null}
+                      {displayName(member.person, meId)}
                     </p>
                     <p className="truncate text-muted-foreground text-xs">
                       {member.person.email ??
@@ -215,7 +216,10 @@ export function GroupBalancesTab({
                     <Button
                       disabled={remindingId === member.person.id}
                       onClick={() => {
-                        void sendReminder(member.person.id, member.person.name)
+                        void sendReminder(
+                          member.person.id,
+                          displayName(member.person, meId)
+                        )
                       }}
                       size="sm"
                       variant="outline"

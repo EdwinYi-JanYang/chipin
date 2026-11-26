@@ -19,38 +19,39 @@ caches, exposes OpenAPI docs, and issues API keys that work for REST and for MCP
 
 ## Environment
 
-Create `api/.env` from `api/.env.example` for local development. Local dev needs Google OAuth
-values for browser sign-in:
+The API reads `api/.env` when present, then the process environment. Every variable and its
+default comes from `internal/config`:
 
-```env
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-```
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `APP_ENV` | `development` | `production` refuses `LOCAL_AUTH_BYPASS=true` |
+| `APP_ADDR` | `:8080` | Listen address |
+| `PUBLIC_APP_ORIGIN` | empty | Public web origin for invite URLs, OpenAPI server URLs and host checks; empty leaves invite URLs relative, which is the local default |
+| `DATABASE_URL` | empty | Full Postgres DSN; takes precedence over the `POSTGRES_*` variables |
+| `POSTGRES_USER` | `chipin` | Used when `DATABASE_URL` is empty |
+| `POSTGRES_PASSWORD` | `chipin` | Used when `DATABASE_URL` is empty |
+| `POSTGRES_HOST` | `localhost` | Used when `DATABASE_URL` is empty |
+| `POSTGRES_PORT` | `54329` | Used when `DATABASE_URL` is empty |
+| `POSTGRES_DB` | `chipin` | Used when `DATABASE_URL` is empty |
+| `POSTGRES_SSLMODE` | `disable` | Used when `DATABASE_URL` is empty |
+| `REDIS_ADDR` | `localhost:63799` | Redis address for sessions, the unread cache and FX rates |
+| `REDIS_PASSWORD` | empty | Redis password |
+| `SESSION_TTL` | `168h` | Browser session lifetime |
+| `GOOGLE_CLIENT_ID` | empty | Google OAuth client id; required for browser sign-in |
+| `GOOGLE_CLIENT_SECRET` | empty | Google OAuth client secret |
+| `GOOGLE_REDIRECT_URL` | `http://localhost:8080/v1/auth/google/callback` | OAuth callback |
+| `GOOGLE_AUTH_SUCCESS_REDIRECT` | `http://localhost:5173/auth/callback` | Where the web app lands after sign-in |
+| `GOOGLE_AUTH_FAILURE_REDIRECT` | `http://localhost:5173/auth/callback` | Where a failed sign-in lands |
+| `UPLOAD_DIR` | `./data/uploads` | Receipt storage directory |
+| `FX_BASE_URL` | `https://api.frankfurter.dev` | Exchange-rate gateway root; rates are cached in Redis for 12 hours |
+| `AGENT_AUTH_REGISTRATION_TTL` | `24h` | Outer agent registration claim window |
+| `E2E_AUTH_SECRET` | empty | Enables the end-to-end test sign-in path |
+| `LOCAL_AUTH_BYPASS` | `false` | Skip Google sign-in as the local stand-in user |
+| `OTEL_ENABLED` | `false` | Enable OpenTelemetry and instrument PostgreSQL and Redis |
 
-Optional overrides:
-
-```env
-DATABASE_URL=postgres://chipin:chipin@localhost:54329/chipin?sslmode=disable
-REDIS_ADDR=localhost:63799
-APP_ADDR=:8080
-PUBLIC_APP_ORIGIN=
-GOOGLE_REDIRECT_URL=http://localhost:8080/v1/auth/google/callback
-GOOGLE_AUTH_SUCCESS_REDIRECT=http://localhost:5173/auth/callback
-GOOGLE_AUTH_FAILURE_REDIRECT=http://localhost:5173/auth/callback
-UPLOAD_DIR=./data/uploads
-FX_BASE_URL=https://api.frankfurter.dev
-SESSION_TTL=168h
-AGENT_AUTH_REGISTRATION_TTL=24h
-APP_ENV=development
-E2E_AUTH_SECRET=
-LOCAL_AUTH_BYPASS=false
-OTEL_ENABLED=false
-```
-
-`DATABASE_URL` takes precedence over the individual Postgres connection variables. When
-`OTEL_ENABLED=true`, the API enables OpenTelemetry setup and instruments PostgreSQL and Redis
-clients. `UPLOAD_DIR` is where expense receipts are stored. `FX_BASE_URL` is the exchange-rate
-gateway root; the API calls `<FX_BASE_URL>/v1/latest?base=...` and caches rates in Redis for 12 hours.
+When `OTEL_ENABLED=true`, the API installs OpenTelemetry providers and instruments the PostgreSQL
+and Redis clients. `FX_BASE_URL` is the exchange-rate gateway root; the API calls
+`<FX_BASE_URL>/v1/latest?base=...` and caches rates in Redis for 12 hours.
 
 ## Local Google OAuth
 
@@ -101,9 +102,14 @@ make down
 make migrate-up
 make migrate-down
 make generate
+make sqlc
+make mocks
 make openapi
 make dev
 make run
+make seed
+make seed-reset
+make build
 make test
 make test-unit
 make test-integration
@@ -120,6 +126,10 @@ Command notes:
 - `make openapi` regenerates `openapi/openapi.json` and `openapi/openapi.yaml`.
 - `make dev` runs the API with Air hot reload.
 - `make run` runs the API once with `go run`.
+- `make seed` fills the local auth bypass user with demo data once.
+- `make seed-reset` deletes the dev user's groups, direct expenses and placeholders, then seeds
+  the demo data again.
+- `make build` writes the API binary to `bin/api`.
 - `make test` runs unit and integration tests.
 - `make test-integration` starts a temporary PostgreSQL container named
   `chipin-api-test-postgres` on port `55442` by default, runs integration tests, and removes the container.
@@ -130,21 +140,46 @@ Go tools are declared with `tool` directives in `go.mod` (sqlc, goose, mockery, 
 
 ## Endpoint Groups
 
-The API listens on `http://localhost:8080` by default.
+The API listens on `http://localhost:8080` by default. These are the OpenAPI paths served by Huma,
+plus the raw routes that live outside Huma:
 
 - Health: `GET /healthz`
 - Google auth: `GET /v1/auth/google/start`, `GET /v1/auth/google/callback`, `POST /v1/auth/logout`
 - Me: `GET /v1/me`, `PATCH /v1/me`
-- API keys: `GET /v1/auth/api-keys`, `POST /v1/auth/api-keys`,
-  `PATCH /v1/auth/api-keys/{apiKeyId}`, `DELETE /v1/auth/api-keys/{apiKeyId}`
-- Agent registration: `GET /auth.md`, `/.well-known/oauth-protected-resource`,
-  `/.well-known/oauth-authorization-server`, `POST /agent/identity`,
-  `POST /agent/identity/claim`, `POST /oauth2/token`, `POST /oauth2/revoke`,
-  `GET /v1/agent/claims/{claimAttemptToken}`,
+- API keys: `GET|POST /v1/auth/api-keys`, `PATCH|DELETE /v1/auth/api-keys/{apiKeyId}`
+- Agent registration (outside OpenAPI): `GET /auth.md`,
+  `GET /.well-known/oauth-protected-resource`, `GET /.well-known/oauth-authorization-server`,
+  `POST /agent/identity`, `POST /agent/identity/claim`, `POST /oauth2/token`,
+  `POST /oauth2/revoke`
+- Agent claims: `GET /v1/agent/claims/{claimAttemptToken}`,
   `POST /v1/agent/claims/{claimAttemptToken}/complete`
-
-Expense, group, balance, activity, import/export and MCP routes are added by their own feature
-packages through `api.Dependencies` and `api.RegisterRoutes`.
+- People and friends: `GET /v1/people`, `PATCH /v1/people/{personId}`,
+  `GET|POST /v1/friends`, `DELETE /v1/friends/{personId}`,
+  `GET /v1/friends/{personId}/balance`
+- Groups: `GET|POST /v1/groups`, `GET|PATCH|DELETE /v1/groups/{groupId}`,
+  `POST /v1/groups/{groupId}/archive`, `POST /v1/groups/{groupId}/unarchive`,
+  `POST /v1/groups/{groupId}/members`, `DELETE /v1/groups/{groupId}/members/{personId}`,
+  `POST /v1/groups/{groupId}/invite/rotate`, `GET /v1/groups/{groupId}/balances`,
+  `GET /v1/groups/{groupId}/totals`
+- Invites: `GET /v1/invites/{token}`, `POST /v1/invites/{token}/accept`
+- Expenses: `GET|POST /v1/expenses`, `GET|PUT|DELETE /v1/expenses/{expenseId}`,
+  `POST /v1/expenses/{expenseId}/restore`, `POST /v1/expenses/preview`,
+  `GET|POST /v1/expenses/{expenseId}/comments`,
+  `DELETE /v1/expenses/{expenseId}/comments/{commentId}`,
+  `GET /v1/expenses/{expenseId}/history`,
+  `GET|PUT|DELETE /v1/expenses/{expenseId}/receipt`
+- Payments: `POST /v1/payments`, `PUT /v1/payments/{expenseId}`
+- Recurring: `GET /v1/recurring`, `DELETE /v1/recurring/{scheduleId}`
+- Categories: `GET /v1/categories`
+- Balances and settle up: `GET /v1/balances`, `GET /v1/settle-up`,
+  `POST /v1/reminders`
+- Insights: `GET /v1/insights`
+- FX: `GET /v1/fx/rates`
+- Activity: `GET /v1/activity`, `GET /v1/activity/unread-count`,
+  `POST /v1/activity/read`
+- Import and export: `GET /v1/export/expenses.csv`,
+  `POST /v1/groups/{groupId}/import/preview`, `POST /v1/groups/{groupId}/import`
+- MCP (outside OpenAPI): `POST /mcp`
 
 API keys use the `cik_` prefix, work as `X-API-Key` or `Authorization: Bearer`, and are accepted
 by REST under `/v1` and by MCP at `/mcp`. Their last use is recorded at most once a minute so the
@@ -194,18 +229,22 @@ npx @modelcontextprotocol/inspector --cli http://localhost:18191/mcp --transport
 
 ## Development data
 
-`make seed` fills a migrated database with three months of believable data for
-`dev@chipin.local`: the Lisbon trip, Maple Street and Sunday suppers groups, 48 expenses plus two
-payments covering every split method, a Japanese yen expense, a deleted expense, a monthly rent
-schedule and comments, all written through the services so the activity feed matches.
+`make seed` fills a migrated database with believable data for `dev@chipin.local`: the Lisbon
+trip, Maple Street and Sunday suppers groups, 52 expenses plus two payments covering every split
+method, multiple payers, an itemized dinner, USD and JPY direct splits, a deleted expense, a
+monthly rent schedule and comments, all written through the services so the activity feed matches.
 
 ```bash
 POSTGRES_DSN='postgres://chipin:chipin@localhost:54329/chipin?sslmode=disable' make migrate-up
 DATABASE_URL='postgres://chipin:chipin@localhost:54329/chipin?sslmode=disable' make seed
+DATABASE_URL='postgres://chipin:chipin@localhost:54329/chipin?sslmode=disable' make seed-reset
 ```
 
-It needs `LOCAL_AUTH_BYPASS=1`, which the make target sets, because it signs in as the local bypass
-user. Running it again on a seeded database logs `already seeded` and writes nothing.
+Both targets need `LOCAL_AUTH_BYPASS=1`, which the make targets set, because the seed signs in as
+the local bypass user. `make seed` logs `already seeded` and writes nothing on a seeded database.
+`make seed-reset` runs `go run ./cmd/seed -reset`, which first deletes the dev user's groups,
+direct expenses and the placeholders the dev user created, so a fresh demo starts from a clean
+account. Data reachable only from other people is left alone.
 
 ## Import and export
 

@@ -12,10 +12,8 @@ import (
 	"github.com/pl3lee/chipin/api/internal/domain/split"
 )
 
-// PersonID identifies a person in ledger math.
 type PersonID = split.PersonID
 
-// Currency is the currency of an entry or a debt.
 type Currency = money.Currency
 
 // GroupID identifies a group. The empty value marks a direct expense.
@@ -31,7 +29,6 @@ type Entry struct {
 	Shares   []split.Share
 }
 
-// Debt is a directed amount one person owes another in one currency.
 type Debt struct {
 	From        PersonID
 	To          PersonID
@@ -57,7 +54,6 @@ type FriendBalance struct {
 	DirectMinor int64
 }
 
-// Nets sums each person's paid minus owed amount per currency.
 func Nets(entries []Entry) map[Currency]map[PersonID]int64 {
 	nets := make(map[Currency]map[PersonID]int64)
 	for _, entry := range entries {

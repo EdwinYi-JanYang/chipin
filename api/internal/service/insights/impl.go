@@ -25,7 +25,6 @@ const (
 	defaultMonths  = 12
 )
 
-// InsightsServiceImpl aggregates personal spending and group totals.
 type InsightsServiceImpl struct {
 	entryRepository LedgerEntryRepository
 	fxGateway       FXGateway

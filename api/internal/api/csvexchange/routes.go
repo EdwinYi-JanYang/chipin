@@ -23,7 +23,6 @@ type Handler struct {
 	service     Service
 }
 
-// ImportPreviewBody describes a Splitwise file before it is imported.
 type ImportPreviewBody struct {
 	PeopleColumns    []string               `json:"people_columns"`
 	RowCount         int                    `json:"row_count"`
@@ -32,25 +31,20 @@ type ImportPreviewBody struct {
 	SuggestedMapping []SuggestedMappingBody `json:"suggested_mapping"`
 }
 
-// SuggestedMappingBody is one person column and the member ChipIn matched it to.
 type SuggestedMappingBody struct {
 	Column   string  `json:"column"`
 	PersonID *string `json:"person_id"`
 }
 
-// ImportResponseBody reports how many rows an import stored.
 type ImportResponseBody struct {
 	ImportedCount int `json:"imported_count"`
 }
 
-// ImportForm is the multipart body of a preview and an import: the CSV file and,
-// for an import, the JSON column mapping.
 type ImportForm struct {
 	File    huma.FormFile `form:"file"`
 	Mapping string        `form:"mapping"`
 }
 
-// MappingBody is one mapping entry: a current member id or a placeholder name.
 type MappingBody struct {
 	Column                string  `json:"column"`
 	PersonID              *string `json:"person_id"`

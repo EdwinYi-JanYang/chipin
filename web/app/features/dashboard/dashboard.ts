@@ -30,7 +30,7 @@ export type DashboardFigures = {
 
 export type DashboardPerson = {
   balances: MoneyBody[]
-  groupName: string | null
+  groupNames: string[]
   person: Person
 }
 
@@ -40,7 +40,20 @@ export type DashboardPeople = {
   youOwe: DashboardPerson[]
 }
 
-export type SuggestionDirection = "owe" | "owed"
+export type PeopleTotal = {
+  amountMinor: number
+  currency: string
+}
+
+export type BalanceDirection = "owe" | "owed"
+
+export type CardFigure = {
+  approximate: boolean
+  currency: string
+  value: number
+}
+
+export type SuggestionDirection = BalanceDirection
 
 export type DashboardSuggestion = {
   amountMinor: number
@@ -65,28 +78,27 @@ export const dashboardFigures = (
   const rows = (balances?.totals ?? []).map(toFigure)
   const converted = balances?.converted ? toFigure(balances.converted) : null
 
+  const activeCurrencies = new Set(
+    rows
+      .filter(
+        (row) => row.owedMinor !== 0 || row.oweMinor !== 0 || row.netMinor !== 0
+      )
+      .map((row) => row.currency)
+  )
+
   return {
     converted,
     defaultCurrency,
-    mixedCurrencies:
-      rows.length > 1 ||
-      (converted !== null &&
-        rows.some((row) => row.currency !== converted.currency)),
+    mixedCurrencies: activeCurrencies.size > 1,
     ratesDate: balances?.converted?.rates_date ?? null,
     rows,
   }
 }
 
-const nonZeroBalances = (balances: readonly MoneyBody[]) =>
-  balances.filter((balance) => balance.amount_minor !== 0)
-
-const dominantBalance = (balances: readonly MoneyBody[]) =>
-  [...nonZeroBalances(balances)].sort(
-    (left, right) => Math.abs(right.amount_minor) - Math.abs(left.amount_minor)
-  )[0] ?? null
-
 const groupNamesById = (groups: readonly ShellGroup[]) =>
   new Map(groups.map((group) => [group.id, group.name]))
+
+type GroupedAttribution = Record<BalanceDirection, string[]>
 
 const attributedGroups = (
   suggestions: readonly SuggestionBody[],
@@ -94,15 +106,21 @@ const attributedGroups = (
   groups: readonly ShellGroup[]
 ) => {
   const names = groupNamesById(groups)
-  const attribution = new Map<string, string>()
+  const attribution = new Map<string, GroupedAttribution>()
 
   for (const suggestion of suggestions) {
-    const other = suggestion.from.id === meId ? suggestion.to : suggestion.from
+    const iOwe = suggestion.from.id === meId
+    const other = iOwe ? suggestion.to : suggestion.from
+    const direction: BalanceDirection = iOwe ? "owe" : "owed"
     const groupName = suggestion.group_id
-      ? names.get(suggestion.group_id)
-      : undefined
-    if (groupName && !attribution.has(other.id)) {
-      attribution.set(other.id, groupName)
+      ? (names.get(suggestion.group_id) ?? "Group")
+      : "Direct"
+    const known = attribution.get(other.id) ?? { owe: [], owed: [] }
+    if (!known[direction].includes(groupName)) {
+      attribution.set(other.id, {
+        ...known,
+        [direction]: [...known[direction], groupName],
+      })
     }
   }
 
@@ -121,24 +139,37 @@ export const dashboardPeople = (
   const settled: DashboardPerson[] = []
 
   for (const friend of friends ?? []) {
-    const all = friend.balances ?? []
-    const active = nonZeroBalances(all)
-    const dominant = dominantBalance(all)
-    const row: DashboardPerson = {
-      balances: active,
-      groupName: attribution.get(friend.person.id) ?? null,
-      person: friend.person,
-    }
+    const grouped = attribution.get(friend.person.id)
+    const owed = (friend.balances ?? []).filter(
+      (balance) => balance.amount_minor > 0
+    )
+    const owe = (friend.balances ?? []).filter(
+      (balance) => balance.amount_minor < 0
+    )
 
-    if (!dominant) {
-      settled.push(row)
+    if (owed.length === 0 && owe.length === 0) {
+      settled.push({
+        balances: [],
+        groupNames: [...(grouped?.owed ?? []), ...(grouped?.owe ?? [])],
+        person: friend.person,
+      })
       continue
     }
 
-    if (dominant.amount_minor > 0) {
-      owesYou.push(row)
-    } else {
-      youOwe.push(row)
+    if (owed.length > 0) {
+      owesYou.push({
+        balances: owed,
+        groupNames: grouped?.owed ?? [],
+        person: friend.person,
+      })
+    }
+
+    if (owe.length > 0) {
+      youOwe.push({
+        balances: owe,
+        groupNames: grouped?.owe ?? [],
+        person: friend.person,
+      })
     }
   }
 
@@ -157,6 +188,42 @@ export const dashboardPeople = (
       left.person.name.localeCompare(right.person.name)
     ),
     youOwe: youOwe.sort(byMagnitude),
+  }
+}
+
+export const cardTotals = (
+  people: readonly DashboardPerson[]
+): PeopleTotal[] => {
+  const totals = new Map<string, number>()
+  for (const person of people) {
+    for (const balance of person.balances) {
+      totals.set(
+        balance.currency,
+        (totals.get(balance.currency) ?? 0) + Math.abs(balance.amount_minor)
+      )
+    }
+  }
+
+  return [...totals]
+    .map(([currency, amountMinor]) => ({ amountMinor, currency }))
+    .sort((left, right) => left.currency.localeCompare(right.currency))
+}
+
+export const cardFigure = (
+  figures: DashboardFigures,
+  direction: BalanceDirection
+): CardFigure | null => {
+  const converted = figures.converted
+  if (!converted) {
+    return null
+  }
+
+  const value = direction === "owed" ? converted.owedMinor : converted.oweMinor
+
+  return {
+    approximate: figures.mixedCurrencies && value !== 0,
+    currency: converted.currency,
+    value,
   }
 }
 

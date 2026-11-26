@@ -39,7 +39,6 @@ func NewPeopleService(
 	}
 }
 
-// Search returns friends and current co-members matching name or email.
 func (s *PeopleServiceImpl) Search(ctx context.Context, input SearchPeopleInput) (SearchPeopleOutput, error) {
 	people, err := s.personRepository.SearchPeople(ctx, input.UserID, strings.TrimSpace(input.Query))
 	if err != nil {
@@ -58,8 +57,6 @@ func (s *PeopleServiceImpl) ListFriends(ctx context.Context, input ListFriendsIn
 	return ListFriendsOutput{Friends: friends}, nil
 }
 
-// AddFriend befriends an existing person with that email, or creates a
-// placeholder for them, and returns the person.
 func (s *PeopleServiceImpl) AddFriend(ctx context.Context, input AddFriendInput) (AddFriendOutput, error) {
 	name, err := domainperson.NormalizeName(input.Name)
 	if err != nil {

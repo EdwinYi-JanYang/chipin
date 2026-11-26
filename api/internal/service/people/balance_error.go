@@ -6,7 +6,6 @@ import (
 	domainperson "github.com/pl3lee/chipin/api/internal/domain/person"
 )
 
-// BalanceNotSettledError explains which friend's balance blocks a removal.
 type BalanceNotSettledError struct {
 	Detail string
 }

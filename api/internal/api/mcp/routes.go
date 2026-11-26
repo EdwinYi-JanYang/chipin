@@ -16,7 +16,6 @@ import (
 	authservice "github.com/pl3lee/chipin/api/internal/service/auth"
 )
 
-// Path is where the MCP server answers.
 const Path = "/mcp"
 
 // RegisterRoutes mounts the MCP server at /mcp. The 401 challenge header comes

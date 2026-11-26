@@ -27,9 +27,14 @@ import { useSettleUp } from "~/features/settle-up/settle-up-context"
 import type { ShellData } from "~/features/shell/shell-data"
 import { useGetV1Balances, useGetV1SettleUp } from "~/generated/api/client"
 import { successData } from "~/lib/api-response"
+import { formatMoney } from "~/lib/money"
+import { pluralize } from "~/lib/plural"
 import { cn } from "~/lib/utils"
 
 import {
+  type CardFigure,
+  cardFigure,
+  cardTotals,
   type DashboardPerson,
   type DashboardSuggestion,
   dashboardFigures,
@@ -84,17 +89,17 @@ function CurrencyRows({
 }
 
 function FigureCell({
+  approximate,
   className,
   label,
-  mixed,
   rows,
   signDisplay,
   tone,
   value,
 }: {
+  approximate: boolean
   className?: string
   label: string
-  mixed: boolean
   rows: FigureRow[]
   signDisplay: Intl.NumberFormatOptions["signDisplay"]
   tone: MoneyTone
@@ -117,7 +122,9 @@ function FigureCell({
           {label}
         </span>
         <span className="flex items-baseline gap-1.5 sm:mt-1.5">
-          {mixed && <span className="text-muted-foreground text-sm">≈</span>}
+          {approximate && (
+            <span className="text-muted-foreground text-sm">≈</span>
+          )}
           <Money
             amountMinor={value.value}
             className="font-medium text-lg tracking-tight sm:text-2xl"
@@ -232,6 +239,9 @@ function Figures({ shell }: { shell: ShellData }) {
     )
   }
 
+  const approximate = (amountMinor: number) =>
+    figures.mixedCurrencies && amountMinor !== 0
+
   const owedRows = figures.rows.map((row) => ({
     currency: row.currency,
     value: row.owedMinor,
@@ -249,26 +259,26 @@ function Figures({ shell }: { shell: ShellData }) {
     <>
       <div className="mt-5 grid grid-cols-1 overflow-hidden rounded-[10px] border border-border bg-card sm:grid-cols-3 lg:mt-6">
         <FigureCell
+          approximate={approximate(converted.owedMinor)}
           label="You are owed"
-          mixed={figures.mixedCurrencies}
           rows={owedRows}
           signDisplay="auto"
           tone={converted.owedMinor === 0 ? "muted" : figureTones.owed}
           value={{ currency: converted.currency, value: converted.owedMinor }}
         />
         <FigureCell
+          approximate={approximate(converted.oweMinor)}
           className="border-border border-t border-dashed sm:border-t-0 sm:border-l"
           label="You owe"
-          mixed={figures.mixedCurrencies}
           rows={oweRows}
           signDisplay="auto"
           tone={converted.oweMinor === 0 ? "muted" : figureTones.owe}
           value={{ currency: converted.currency, value: converted.oweMinor }}
         />
         <FigureCell
+          approximate={approximate(converted.netMinor)}
           className="border-border border-t border-dashed bg-muted/30 sm:border-t-0 sm:border-l"
           label="Net"
-          mixed={figures.mixedCurrencies}
           rows={netRows}
           signDisplay="exceptZero"
           tone={figureTones.net}
@@ -384,49 +394,57 @@ function SettleUpStrip({ shell }: { shell: ShellData }) {
   )
 }
 
-function BalanceTotals({
-  balances,
+function CardHeaderTotals({
+  figure,
+  people,
   tone,
 }: {
-  balances: DashboardPerson[]
+  figure: CardFigure | null
+  people: DashboardPerson[]
   tone: Extract<MoneyTone, "owe" | "owed">
 }) {
-  const totals = new Map<string, number>()
-  for (const person of balances) {
-    for (const balance of person.balances) {
-      totals.set(
-        balance.currency,
-        (totals.get(balance.currency) ?? 0) + Math.abs(balance.amount_minor)
-      )
-    }
-  }
-
-  if (totals.size === 0) {
+  const totals = cardTotals(people)
+  if (!figure && totals.length === 0) {
     return null
   }
 
+  const breakdown = totals.length > 0 && (figure === null || totals.length > 1)
+
   return (
     <span className="flex flex-col items-end gap-0.5">
-      {[...totals].map(([currency, amountMinor]) => (
-        <Money
-          amountMinor={amountMinor}
-          className="font-semibold text-lg"
-          currency={currency}
-          key={currency}
-          tone={tone}
-        />
-      ))}
+      {figure && (
+        <span className="flex items-baseline gap-1">
+          {figure.approximate && (
+            <span className="text-muted-foreground text-xs">≈</span>
+          )}
+          <Money
+            amountMinor={figure.value}
+            className="font-semibold text-base"
+            currency={figure.currency}
+            tone={tone}
+          />
+        </span>
+      )}
+      {breakdown && (
+        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+          {totals
+            .map((total) => formatMoney(total.amountMinor, total.currency))
+            .join(" · ")}
+        </span>
+      )}
     </span>
   )
 }
 
 function PeopleCard({
   emptyCopy,
+  figure,
   people,
   title,
   tone,
 }: {
   emptyCopy: string
+  figure: CardFigure | null
   people: DashboardPerson[]
   title: string
   tone: Extract<MoneyTone, "owe" | "owed">
@@ -441,10 +459,12 @@ function PeopleCard({
           <p className="text-muted-foreground text-xs">
             {people.length === 0
               ? "Nobody right now"
-              : people.length + (people.length === 1 ? " person" : " people")}
+              : pluralize(people.length, "person", "people")}
           </p>
         </div>
-        {people.length > 0 && <BalanceTotals balances={people} tone={tone} />}
+        {people.length > 0 && (
+          <CardHeaderTotals figure={figure} people={people} tone={tone} />
+        )}
       </header>
       {people.length === 0 ? (
         <p className="px-4 py-10 text-center text-muted-foreground text-sm">
@@ -467,15 +487,17 @@ function PeopleCard({
                   <span className="block truncate font-medium text-sm">
                     {person.person.name}
                   </span>
-                  <span className="block truncate text-muted-foreground text-xs">
-                    {person.groupName ?? "Direct"}
-                  </span>
+                  {person.groupNames.length > 0 ? (
+                    <span className="block truncate text-muted-foreground text-xs">
+                      {person.groupNames.join(" · ")}
+                    </span>
+                  ) : null}
                 </span>
                 <span className="flex shrink-0 flex-col items-end gap-0.5">
                   {person.balances.map((balance) => (
                     <Money
                       amountMinor={Math.abs(balance.amount_minor)}
-                      className="font-medium text-sm"
+                      className="font-medium text-xs"
                       currency={balance.currency}
                       key={balance.currency}
                       tone={tone}
@@ -628,6 +650,7 @@ export function Dashboard({ shell }: { shell: ShellData }) {
   const balancesQuery = useGetV1Balances()
   const settleUpQuery = useGetV1SettleUp()
   const balances = successData(balancesQuery.data?.data)
+  const figures = dashboardFigures(balances, shell.me.defaultCurrency)
   const suggestionRows =
     successData(settleUpQuery.data?.data)?.suggestions ?? []
   const people = dashboardPeople(
@@ -660,12 +683,14 @@ export function Dashboard({ shell }: { shell: ShellData }) {
           <div className="mt-3 grid gap-4 lg:mt-4 lg:grid-cols-2">
             <PeopleCard
               emptyCopy="Nothing outstanding. Nice."
+              figure={cardFigure(figures, "owed")}
               people={people.owesYou}
               title="Owes you"
               tone="owed"
             />
             <PeopleCard
               emptyCopy="You are all paid up."
+              figure={cardFigure(figures, "owe")}
               people={people.youOwe}
               title="You owe"
               tone="owe"

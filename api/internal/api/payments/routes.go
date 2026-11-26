@@ -16,7 +16,6 @@ import (
 	expenseservice "github.com/pl3lee/chipin/api/internal/service/expense"
 )
 
-// PaymentService is the API layer's view of the payment write endpoints.
 type PaymentService interface {
 	CreatePayment(ctx context.Context, input expenseservice.CreatePaymentInput) (domainexpense.Expense, error)
 	UpdatePayment(ctx context.Context, input expenseservice.UpdatePaymentInput) (domainexpense.Expense, error)
@@ -27,7 +26,6 @@ type Handler struct {
 	paymentService PaymentService
 }
 
-// PaymentBody is the request body of POST /v1/payments and PUT /v1/payments/{expenseId}.
 type PaymentBody struct {
 	GroupID      *string `json:"group_id,omitempty"`
 	FromPersonID string  `json:"from_person_id"`
@@ -187,7 +185,6 @@ func paymentError(ctx context.Context, err error) error {
 	}
 }
 
-// ruleDetail drops the split sentinel prefix from a wrapped rule error.
 func ruleDetail(err error) string {
 	message := err.Error()
 	prefix := domainexpense.ErrInvalidSplit.Error() + ": "

@@ -15,7 +15,6 @@ import (
 	peopleservice "github.com/pl3lee/chipin/api/internal/service/people"
 )
 
-// Service is the API layer's view of the reminder write.
 type Service interface {
 	SendReminder(ctx context.Context, input peopleservice.SendReminderInput) error
 }

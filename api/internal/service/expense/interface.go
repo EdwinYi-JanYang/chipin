@@ -11,8 +11,6 @@ import (
 	"github.com/pl3lee/chipin/api/internal/gateway/receiptstore"
 )
 
-// ExpenseRepository is the storage the expense service needs: writes that record
-// their activity atomically, visibility-aware reads, and comment storage.
 type ExpenseRepository interface {
 	CreateExpense(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error)
 	UpdateExpense(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error)
@@ -28,7 +26,6 @@ type ExpenseRepository interface {
 	DeleteComment(ctx context.Context, input domainexpense.CommentDeletion) error
 }
 
-// ScheduleRepository stores recurring schedules and their next due date.
 type ScheduleRepository interface {
 	CreateSchedule(ctx context.Context, input domainexpense.ScheduleInput) (domainexpense.Schedule, error)
 	GetActiveScheduleByTemplate(ctx context.Context, templateExpenseID uuid.UUID) (domainexpense.Schedule, error)
@@ -36,7 +33,6 @@ type ScheduleRepository interface {
 	StopSchedule(ctx context.Context, input domainexpense.ScheduleStop) (domainexpense.Schedule, error)
 }
 
-// ReceiptStore keeps receipt files outside PostgreSQL.
 type ReceiptStore interface {
 	Save(ctx context.Context, input receiptstore.SaveInput) (receiptstore.Saved, error)
 	Open(ctx context.Context, path string) (io.ReadCloser, error)

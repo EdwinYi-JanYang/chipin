@@ -14,7 +14,6 @@ type Handler struct {
 	authService sharedapi.AuthService
 }
 
-// MeResponseBody is the Person shape plus the person's default currency.
 type MeResponseBody struct {
 	ID              string  `json:"id"`
 	Name            string  `json:"name"`

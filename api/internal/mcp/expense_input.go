@@ -16,19 +16,16 @@ import (
 	expenseservice "github.com/pl3lee/chipin/api/internal/service/expense"
 )
 
-// PayerArg is one person who paid part of an expense.
 type PayerArg struct {
 	Person string `json:"person" jsonschema:"Who paid: an id, an exact name, an email, or me."`
 	Amount string `json:"amount" jsonschema:"How much they paid as a decimal string in the expense currency, for example \"84.20\". Payers must add up to the total."`
 }
 
-// ParticipantArg is one participant of a split.
 type ParticipantArg struct {
 	Person string `json:"person" jsonschema:"A participant: an id, an exact name, an email, or me."`
 	Value  string `json:"value,omitempty" jsonschema:"The method's per-person value: the amount for exact and adjustment as a decimal string, the percentage for percent, the weight for shares. Omit for equal and itemized."`
 }
 
-// ItemArg is one itemized line.
 type ItemArg struct {
 	Name   string   `json:"name" jsonschema:"The line's label, for example \"Pasta\"."`
 	Amount string   `json:"amount" jsonschema:"The line total as a decimal string in the expense currency."`

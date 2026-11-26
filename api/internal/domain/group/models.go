@@ -17,7 +17,6 @@ import (
 
 const MaxNameLength = 80
 
-// Kind is the sort of group, which only changes its icon and copy in the app.
 type Kind string
 
 const (
@@ -59,7 +58,6 @@ type Member struct {
 	JoinedAt      time.Time
 }
 
-// Group is a set of people who share costs.
 type Group struct {
 	ID              uuid.UUID
 	Name            string
@@ -123,12 +121,10 @@ func NormalizeName(raw string) (string, error) {
 	return name, nil
 }
 
-// IsArchived reports whether the group is archived.
 func (g Group) IsArchived() bool {
 	return g.ArchivedAt != nil
 }
 
-// Member returns the current member with that person id.
 func (g Group) Member(personID uuid.UUID) (Member, bool) {
 	for _, member := range g.Members {
 		if member.User.ID == personID {
@@ -139,14 +135,12 @@ func (g Group) Member(personID uuid.UUID) (Member, bool) {
 	return Member{}, false
 }
 
-// IsMember reports whether the person is a current member.
 func (g Group) IsMember(personID uuid.UUID) bool {
 	_, ok := g.Member(personID)
 
 	return ok
 }
 
-// MemberIDs lists the current member ids.
 func (g Group) MemberIDs() []uuid.UUID {
 	ids := make([]uuid.UUID, 0, len(g.Members))
 	for _, member := range g.Members {
@@ -156,14 +150,12 @@ func (g Group) MemberIDs() []uuid.UUID {
 	return ids
 }
 
-// InviteURL is the link the app opens to join the group.
 func (g Group) InviteURL(publicAppOrigin string) string {
 	origin := strings.TrimRight(strings.TrimSpace(publicAppOrigin), "/")
 
 	return origin + "/join/" + g.InviteToken
 }
 
-// MemberWeight is one explicit entry of a group's default split weights.
 type MemberWeight struct {
 	PersonID uuid.UUID
 	Weight   int32
@@ -185,7 +177,6 @@ type Update struct {
 	UpdatedAt       time.Time
 }
 
-// ArchiveUpdate archives or unarchives a group.
 type ArchiveUpdate struct {
 	ID          uuid.UUID
 	ArchivedAt  *time.Time
@@ -194,7 +185,6 @@ type ArchiveUpdate struct {
 	UpdatedAt   time.Time
 }
 
-// RotateInvite carries a fresh invite token for one group.
 type RotateInvite struct {
 	GroupID     uuid.UUID
 	InviteToken string
@@ -203,7 +193,6 @@ type RotateInvite struct {
 	UpdatedAt   time.Time
 }
 
-// MemberAdd adds one person to a group.
 type MemberAdd struct {
 	GroupID     uuid.UUID
 	Person      domainuser.User
@@ -212,7 +201,6 @@ type MemberAdd struct {
 	JoinedAt    time.Time
 }
 
-// MemberRemove removes one person from a group.
 type MemberRemove struct {
 	GroupID     uuid.UUID
 	Person      domainuser.User
@@ -221,7 +209,6 @@ type MemberRemove struct {
 	RemovedAt   time.Time
 }
 
-// Join makes the caller a member through an invite link.
 type Join struct {
 	GroupID     uuid.UUID
 	Person      domainuser.User

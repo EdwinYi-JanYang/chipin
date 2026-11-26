@@ -9,24 +9,19 @@ import (
 	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
 )
 
-// WhoAmIResult is the person this API key acts as.
 type WhoAmIResult struct {
 	Person          PersonView `json:"person"`
 	DefaultCurrency string     `json:"default_currency"`
 }
 
-// ListGroupsResult is every group the caller is a member of.
 type ListGroupsResult struct {
 	Groups []GroupView `json:"groups"`
 }
 
-// GetGroupResult is one group with its members.
 type GetGroupResult struct {
 	Group GroupView `json:"group"`
 }
 
-// MemberArg is one member of a new group: an existing person by reference, or a
-// new placeholder by name and optional email.
 type MemberArg struct {
 	Person string `json:"person,omitempty" jsonschema:"An existing person: an id, an exact name, an email, or me. Use name instead to create a placeholder."`
 	Name   string `json:"name,omitempty" jsonschema:"The name of a new placeholder who has not signed in yet."`
@@ -50,7 +45,6 @@ type createGroupArgs struct {
 	Members         []MemberArg `json:"members,omitempty" jsonschema:"People to add besides you. You are always a member."`
 }
 
-// AddGroupMemberResult is the member that was added and the group it belongs to.
 type AddGroupMemberResult struct {
 	Group  GroupRefView    `json:"group"`
 	Member GroupMemberView `json:"member"`
@@ -166,8 +160,6 @@ func (t *toolset) addGroupMember(ctx context.Context, c *call, in addGroupMember
 	return sentence(fmt.Sprintf("Added %s to %q.", added.Member.User.NormalizedName(), group.Name)), result, nil
 }
 
-// memberSpec turns one member argument into the service's spec: an existing
-// person by reference, or a new placeholder by name.
 func (c *call) memberSpec(ctx context.Context, member MemberArg) (groupservice.MemberSpec, error) {
 	person := strings.TrimSpace(member.Person)
 	name := strings.TrimSpace(member.Name)

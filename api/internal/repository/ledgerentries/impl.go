@@ -18,8 +18,6 @@ import (
 	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
 )
 
-// LedgerEntryRepositoryImpl loads ledger entries with their payers and shares,
-// plus the group, friend and expense records balance views show.
 type LedgerEntryRepositoryImpl struct {
 	queries *sqlc.Queries
 }

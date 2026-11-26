@@ -53,7 +53,6 @@ func testGrandma() domainuser.User {
 	return domainuser.User{ID: testGrandmaID, Name: "Grandma", DefaultCurrency: "USD"}
 }
 
-// mocks is the toolset every unit test drives, with one mock per service.
 type mocks struct {
 	people   *PeopleServiceMock
 	groups   *GroupServiceMock
@@ -87,7 +86,6 @@ func (m *mocks) toolset() *toolset {
 	}}
 }
 
-// ctx is a tool call context authenticated as the test actor.
 func (m *mocks) ctx() context.Context {
 	return WithPrincipal(context.Background(), testActor())
 }
@@ -96,7 +94,6 @@ func emailPtr(email string) *string {
 	return &email
 }
 
-// textOf returns the human-readable half of a tool result.
 func textOf(t *testing.T, result *sdk.CallToolResult) string {
 	t.Helper()
 	require.Len(t, result.Content, 1)
@@ -106,7 +103,6 @@ func textOf(t *testing.T, result *sdk.CallToolResult) string {
 	return text.Text
 }
 
-// call builds the authenticated call the registered tool handlers receive.
 func (m *mocks) call(t *testing.T) *call {
 	t.Helper()
 

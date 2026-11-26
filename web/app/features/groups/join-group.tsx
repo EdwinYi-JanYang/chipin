@@ -16,6 +16,7 @@ import {
   usePostV1InvitesByTokenAccept,
 } from "~/generated/api/client"
 import type { Person } from "~/generated/api/model"
+import { pluralize } from "~/lib/plural"
 import { cn } from "~/lib/utils"
 
 import { apiErrorDetail } from "./group-error"
@@ -172,8 +173,7 @@ export function JoinGroup({ signedInAs }: JoinGroupProps) {
                   {group.name}
                 </p>
                 <p className="text-muted-foreground text-sm">
-                  {group.member_count}{" "}
-                  {group.member_count === 1 ? "member" : "members"}
+                  {pluralize(group.member_count, "member")}
                 </p>
               </div>
             </div>

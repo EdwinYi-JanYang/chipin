@@ -8,9 +8,7 @@ import (
 )
 
 const (
-	// ServerName identifies this MCP server to clients.
-	ServerName = "chipin"
-	// ServerVersion is the implementation version reported to clients.
+	ServerName    = "chipin"
 	ServerVersion = "0.1.0"
 )
 
@@ -24,7 +22,6 @@ const Instructions = `ChipIn records who paid for shared costs and who owes whom
 - add_expense defaults to you paying the full amount, equal parts for the group (or you and the people you name), the group currency and today. Repeat is none unless you pass it.
 - Writes made through this server are recorded in the activity feed as agent activity.`
 
-// NewServer builds the ChipIn MCP server with every ChipIn tool registered.
 func NewServer(services Services) *sdk.Server {
 	server := sdk.NewServer(
 		&sdk.Implementation{
@@ -44,13 +41,10 @@ func NewServer(services Services) *sdk.Server {
 	return server
 }
 
-// toolset holds the services every tool calls.
 type toolset struct {
 	services Services
 }
 
-// call is one authenticated tool invocation: who is calling and how to resolve
-// the references the tool accepts.
 type call struct {
 	actor    domainuser.User
 	resolver *resolver
@@ -117,8 +111,6 @@ func destructiveTool(name, description string) *sdk.Tool {
 	}
 }
 
-// sentence is the human-readable half of a tool result. The structured half is
-// the typed output the SDK serializes.
 func sentence(text string) *sdk.CallToolResult {
 	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: text}}}
 }

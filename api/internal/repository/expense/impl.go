@@ -121,7 +121,6 @@ func (r *ExpenseRepositoryImpl) UpdateExpense(ctx context.Context, input domaine
 	return updated, nil
 }
 
-// SetExpenseDeleted soft deletes or restores one expense and records the change.
 func (r *ExpenseRepositoryImpl) SetExpenseDeleted(ctx context.Context, input domainexpense.Deletion, record domainactivity.NewActivity) (domainexpense.Expense, error) {
 	var updated domainexpense.Expense
 
@@ -160,7 +159,6 @@ func (r *ExpenseRepositoryImpl) SetExpenseDeleted(ctx context.Context, input dom
 	return updated, nil
 }
 
-// SetExpenseReceipt attaches or clears the receipt file of one expense.
 func (r *ExpenseRepositoryImpl) SetExpenseReceipt(ctx context.Context, input domainexpense.ReceiptUpdate) (domainexpense.Expense, error) {
 	row, err := r.queries.SetExpenseReceipt(ctx, sqlc.SetExpenseReceiptParams{
 		ReceiptPath:        pgtypeText(input.Path),
@@ -183,7 +181,6 @@ func (r *ExpenseRepositoryImpl) SetExpenseReceipt(ctx context.Context, input dom
 	return hydrated[0], nil
 }
 
-// GetExpense reads one expense the actor can see.
 func (r *ExpenseRepositoryImpl) GetExpense(ctx context.Context, input domainexpense.GetInput) (domainexpense.Expense, error) {
 	found, err := r.getExpense(ctx, r.queries, input)
 	if err != nil {
@@ -193,7 +190,6 @@ func (r *ExpenseRepositoryImpl) GetExpense(ctx context.Context, input domainexpe
 	return found, nil
 }
 
-// ListExpenses lists one filtered page of the expenses the actor can see.
 func (r *ExpenseRepositoryImpl) ListExpenses(ctx context.Context, query domainexpense.ListQuery) (domainexpense.Page, error) {
 	limit := query.Limit
 	if limit <= 0 {
@@ -252,8 +248,6 @@ func (r *ExpenseRepositoryImpl) ListExpenses(ctx context.Context, query domainex
 	return domainexpense.Page{Expenses: expenses, NextCursor: nextCursor}, nil
 }
 
-// ListExpensesForActorByIDs reads the expenses a person can currently see,
-// batched for callers that list schedules with their templates.
 func (r *ExpenseRepositoryImpl) ListExpensesForActorByIDs(ctx context.Context, actorID uuid.UUID, expenseIDs []uuid.UUID) ([]domainexpense.Expense, error) {
 	if len(expenseIDs) == 0 {
 		return []domainexpense.Expense{}, nil
@@ -348,7 +342,6 @@ func (r *ExpenseRepositoryImpl) GetComment(ctx context.Context, expenseID uuid.U
 	}, nil
 }
 
-// CreateComment stores a comment and its activity in one transaction.
 func (r *ExpenseRepositoryImpl) CreateComment(ctx context.Context, input domainexpense.NewComment, record domainactivity.NewActivity) (domainexpense.Comment, error) {
 	var created domainexpense.Comment
 
@@ -389,7 +382,6 @@ func (r *ExpenseRepositoryImpl) CreateComment(ctx context.Context, input domaine
 	return created, nil
 }
 
-// DeleteComment soft deletes one comment written by the actor.
 func (r *ExpenseRepositoryImpl) DeleteComment(ctx context.Context, input domainexpense.CommentDeletion) error {
 	deleted, err := r.queries.DeleteExpenseComment(ctx, sqlc.DeleteExpenseCommentParams{
 		ID:        pgtypeUUID(input.CommentID),

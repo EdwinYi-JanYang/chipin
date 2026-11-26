@@ -11,7 +11,6 @@ import (
 	"github.com/pl3lee/chipin/api/internal/domain/money"
 )
 
-// Service is the API layer's view of the FX gateway.
 type Service interface {
 	GetRates(ctx context.Context, base money.Currency) (domainfx.Rates, error)
 }

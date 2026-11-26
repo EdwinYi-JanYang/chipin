@@ -54,8 +54,6 @@ func (r *ActivityRepositoryImpl) ListFeed(ctx context.Context, query domainactiv
 	return domainactivity.FeedPage{Items: items, NextCursor: nextCursor}, nil
 }
 
-// ListExpenseHistory returns every activity recorded against one expense,
-// newest first.
 func (r *ActivityRepositoryImpl) ListExpenseHistory(ctx context.Context, userID, expenseID uuid.UUID) ([]domainactivity.FeedItem, error) {
 	rows, err := r.queries.ListExpenseHistory(ctx, sqlc.ListExpenseHistoryParams{
 		UserID:    pgtypeUUID(userID),

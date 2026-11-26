@@ -403,6 +403,29 @@ describe("switching split methods", () => {
     ])
   })
 
+  it("starts a member without a weight at the smallest group weight", () => {
+    const state = expenseEditorReducer(
+      createEditorState({
+        currency: "USD",
+        date: "2026-11-20",
+        groupId: "g-1",
+        meId: me.id,
+        personIds: [sam.id, alex.id],
+      }),
+      {
+        type: "setSplitMethod",
+        method: "shares",
+        weights: { [me.id]: "40", [sam.id]: "60", [alex.id]: null },
+      }
+    )
+
+    expect(state.participants.map((participant) => participant.value)).toEqual([
+      "40",
+      "60",
+      "40",
+    ])
+  })
+
   it("keeps existing values when switching back and forth", () => {
     let state = expenseEditorReducer(
       { ...stateFor(), amount: "84.20", description: "Dinner" },

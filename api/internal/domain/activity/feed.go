@@ -14,7 +14,6 @@ type Cursor struct {
 	ID        uuid.UUID
 }
 
-// Valid reports whether the cursor carries a position.
 func (c Cursor) Valid() bool {
 	return !c.CreatedAt.IsZero() && c.ID != uuid.Nil
 }
@@ -28,8 +27,6 @@ type FeedQuery struct {
 	Cursor  *Cursor
 }
 
-// FeedItem is one activity as its reader sees it: the actor, the resolved
-// payload subject, their own effect and whether they have read it.
 type FeedItem struct {
 	ID            uuid.UUID
 	Kind          Kind
@@ -45,13 +42,11 @@ type FeedItem struct {
 	Read          bool
 }
 
-// FeedPage is one page of activities plus the cursor of the next page.
 type FeedPage struct {
 	Items      []FeedItem
 	NextCursor *Cursor
 }
 
-// HasMore reports whether another page exists.
 func (p FeedPage) HasMore() bool {
 	return p.NextCursor != nil
 }

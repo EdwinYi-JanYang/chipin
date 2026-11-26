@@ -7,7 +7,6 @@ import (
 	expenseservice "github.com/pl3lee/chipin/api/internal/service/expense"
 )
 
-// ExpenseService is the API layer's view of the expense service.
 type ExpenseService interface {
 	CreateExpense(ctx context.Context, input expenseservice.CreateExpenseInput) (domainexpense.Expense, error)
 	UpdateExpense(ctx context.Context, input expenseservice.UpdateExpenseInput) (domainexpense.Expense, error)

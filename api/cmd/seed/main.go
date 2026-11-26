@@ -1,14 +1,15 @@
-// Command seed fills the local auth bypass user's account with three groups and
-// four months of expenses so a fresh development database has something to show.
+// Command seed fills the local auth bypass user's account with sample groups,
+// expenses and payments for development.
 //
-// It writes only through the services, so every row it creates has the same
-// activities, members and ledger entries a person clicking through the app
-// would produce. It refuses to run a second time: once the dev user has a
-// group it exits without writing.
+// It writes through the services, so every row it creates has the activity,
+// members and ledger entries the app would produce. Without -reset it refuses
+// to run a second time; -reset first deletes the dev user's groups, direct
+// expenses and placeholders.
 package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log"
 	"time"
@@ -37,6 +38,9 @@ import (
 )
 
 func main() {
+	reset := flag.Bool("reset", false, "delete the dev user's groups, direct expenses and placeholders before seeding")
+	flag.Parse()
+
 	ctx := context.Background()
 
 	cfg, err := config.Load()
@@ -53,12 +57,12 @@ func main() {
 	}
 	defer pool.Close()
 
-	if err := run(ctx, pool, cfg); err != nil {
+	if err := run(ctx, pool, cfg, *reset); err != nil {
 		log.Fatalf("seed local development data: %v", err)
 	}
 }
 
-func run(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) error {
+func run(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, reset bool) error {
 	queries := sqlc.New(pool)
 	transactor := repositorydb.NewPgxTransactor(pool)
 	activities := activityrepo.NewActivityRepository(queries, transactor)
@@ -67,6 +71,12 @@ func run(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) error {
 	dev, err := authservice.EnsureLocalBypassUser(ctx, userRepository)
 	if err != nil {
 		return fmt.Errorf("resolve local bypass user: %w", err)
+	}
+
+	if reset {
+		if err := resetDevData(ctx, pool, dev.ID); err != nil {
+			return err
+		}
 	}
 
 	peopleRepository := peoplerepo.NewPeopleRepository(queries)
@@ -88,6 +98,73 @@ func run(ctx context.Context, pool *pgxpool.Pool, cfg config.Config) error {
 	}
 
 	return seeder.seed()
+}
+
+func resetDevData(ctx context.Context, pool *pgxpool.Pool, devID uuid.UUID) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin reset: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	statements := []struct {
+		what string
+		sql  string
+	}{
+		{
+			what: "direct expenses",
+			sql: `
+				DELETE FROM expenses e
+				WHERE e.group_id IS NULL
+				  AND (
+					e.created_by_user_id = $1
+					OR EXISTS (SELECT 1 FROM expense_payers p WHERE p.expense_id = e.id AND p.user_id = $1)
+					OR EXISTS (SELECT 1 FROM expense_shares s WHERE s.expense_id = e.id AND s.user_id = $1)
+				  )
+			`,
+		},
+		{
+			what: "groups",
+			sql: `
+				DELETE FROM groups g
+				WHERE EXISTS (
+					SELECT 1 FROM group_members gm
+					WHERE gm.group_id = g.id AND gm.user_id = $1 AND gm.removed_at IS NULL
+				)
+			`,
+		},
+		{
+			what: "placeholders",
+			sql: `
+				DELETE FROM users u
+				WHERE u.created_by_user_id = $1
+				  AND u.google_subject IS NULL
+				  AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.user_id = u.id)
+				  AND NOT EXISTS (SELECT 1 FROM expense_payers p WHERE p.user_id = u.id)
+				  AND NOT EXISTS (SELECT 1 FROM expense_shares s WHERE s.user_id = u.id)
+				  AND NOT EXISTS (SELECT 1 FROM expense_item_assignees ia WHERE ia.user_id = u.id)
+				  AND NOT EXISTS (SELECT 1 FROM expense_comments c WHERE c.user_id = u.id)
+				  AND NOT EXISTS (SELECT 1 FROM groups g WHERE g.created_by_user_id = u.id)
+				  AND NOT EXISTS (SELECT 1 FROM recurring_schedules rs WHERE rs.created_by_user_id = u.id)
+			`,
+		},
+	}
+
+	for _, statement := range statements {
+		tag, execErr := tx.Exec(ctx, statement.sql, devID)
+		if execErr != nil {
+			return fmt.Errorf("reset %s: %w", statement.what, execErr)
+		}
+		log.Printf("reset removed %d %s", tag.RowsAffected(), statement.what)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit reset: %w", err)
+	}
+
+	return nil
 }
 
 type seeder struct {
@@ -145,11 +222,11 @@ func (s *seeder) createGroups() error {
 		},
 		{
 			name: mapleGroupName, kind: domaingroup.KindHome, currency: "USD",
-			members: []string{alexName, grandmaName},
+			members: []string{alexName},
 		},
 		{
 			name: suppersGroupName, kind: domaingroup.KindOther, currency: "USD",
-			members: []string{samName, priyaName, jordanName},
+			members: []string{samName, priyaName, jordanName, grandmaName},
 		},
 	}
 
@@ -183,8 +260,6 @@ func (s *seeder) createGroups() error {
 	return nil
 }
 
-// memberSpec reuses a person an earlier group already created, so the five
-// sample people exist once and belong to several groups.
 func (s *seeder) memberSpec(name string) groupservice.MemberSpec {
 	if id, ok := s.people[name]; ok {
 		return groupservice.MemberSpec{PersonID: id}
@@ -193,8 +268,6 @@ func (s *seeder) memberSpec(name string) groupservice.MemberSpec {
 	return groupservice.MemberSpec{Name: name}
 }
 
-// applyMapleStreetSettings turns off debt simplification and sets the 60/40
-// default split between the dev user and Alex.
 func (s *seeder) applyMapleStreetSettings() error {
 	group, ok := s.groups[mapleGroupName]
 	if !ok {

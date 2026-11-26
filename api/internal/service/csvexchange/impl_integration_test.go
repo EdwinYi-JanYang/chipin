@@ -262,8 +262,6 @@ func (trip *roundTrip) createFixtures(t *testing.T, groupID uuid.UUID) {
 	require.NoError(t, err)
 }
 
-// groupNets indexes every member's net by name and currency so the source and
-// the imported group compare without sharing person ids.
 func (trip *roundTrip) groupNets(t *testing.T, groupID uuid.UUID) map[string]map[string]int64 {
 	t.Helper()
 

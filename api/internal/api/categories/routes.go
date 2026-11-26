@@ -12,7 +12,6 @@ type Handler struct {
 	authService sharedapi.AuthService
 }
 
-// CategoryBody is one entry of the fixed category list.
 type CategoryBody struct {
 	ID           string `json:"id"`
 	Label        string `json:"label"`
@@ -21,7 +20,6 @@ type CategoryBody struct {
 	Icon         string `json:"icon"`
 }
 
-// ListCategoriesResponseBody is the fixed category list in picker order.
 type ListCategoriesResponseBody struct {
 	Categories []CategoryBody `json:"categories"`
 }

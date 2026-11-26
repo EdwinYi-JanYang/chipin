@@ -561,7 +561,7 @@ function ShellFrame({
       <div className="lg:pl-[264px]">
         <div className="mx-auto flex min-h-svh w-full max-w-[1120px] flex-col">
           <MobileHeader onMenu={() => setMobileOpen(true)} shell={shell} />
-          <main className="flex-1 px-4 pb-28 sm:px-6 lg:px-10 lg:pt-2 lg:pb-12">
+          <main className="flex-1 px-4 pb-[calc(10rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-10 lg:pt-2 lg:pb-12">
             {children}
           </main>
         </div>

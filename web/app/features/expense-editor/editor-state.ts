@@ -379,6 +379,18 @@ const prefillValues = (
   const fill = new Map<string, string>()
 
   if (method === "shares") {
+    const declared = included
+      .map((participant) => weights?.[participant.personId]?.trim())
+      .filter((value): value is string => value !== undefined && value !== "")
+    const smallest = declared.reduce<number | null>((min, value) => {
+      const parsed = parseDecimalScaled(value, 4)
+      if (parsed === null || parsed <= 0) {
+        return min
+      }
+      return min === null || parsed < min ? parsed : min
+    }, null)
+    const fallback = smallest === null ? "1" : formatPercentBasis(smallest)
+
     for (const participant of included) {
       if (participant.value.trim() !== "") {
         continue
@@ -386,7 +398,7 @@ const prefillValues = (
       const weight = weights?.[participant.personId]?.trim()
       fill.set(
         participant.personId,
-        weight === undefined || weight === "" ? "1" : weight
+        weight === undefined || weight === "" ? fallback : weight
       )
     }
   }

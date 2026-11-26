@@ -426,7 +426,6 @@ func friendAmount(t *testing.T, balances mcpserver.BalancesView, personID string
 	return "0.00"
 }
 
-// sumDecimals adds the decimal strings of a set of shares exactly.
 func sumDecimals(t *testing.T, shares []mcpserver.ShareView) string {
 	t.Helper()
 

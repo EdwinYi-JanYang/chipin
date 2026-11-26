@@ -17,7 +17,6 @@ import (
 	activityservice "github.com/pl3lee/chipin/api/internal/service/activity"
 )
 
-// Service is the API layer's view of the activity read service.
 type Service interface {
 	List(ctx context.Context, input activityservice.ListInput) (activityservice.ListOutput, error)
 	UnreadCount(ctx context.Context, input activityservice.UnreadCountInput) (activityservice.UnreadCountOutput, error)
@@ -30,7 +29,6 @@ type Handler struct {
 	authService sharedapi.AuthService
 }
 
-// ActivityPayloadBody is the typed payload of an activity.
 type ActivityPayloadBody struct {
 	ExpenseDescription string                  `json:"expense_description,omitempty"`
 	TotalMinor         *int64                  `json:"total_minor,omitempty"`
@@ -40,7 +38,6 @@ type ActivityPayloadBody struct {
 	SubjectPerson      *persontransport.Person `json:"subject_person,omitempty"`
 }
 
-// ActivityBody is one feed or history entry.
 type ActivityBody struct {
 	ID            string                  `json:"id"`
 	Kind          string                  `json:"kind"`

@@ -228,8 +228,6 @@ func TestRequestLoggingMiddlewareRedactsClaimCeremonySecrets(t *testing.T) {
 		},
 	}, records[0].Attrs["response_body"]))
 
-	// Form-encoded polls carry the claim token in the body, which the JSON
-	// redactor never sees.
 	require.Empty(t, cmp.Diff(map[string]string{
 		"grant_type":  "urn:workos:agent-auth:grant-type:claim",
 		"claim_token": redactedLogValue,
@@ -239,8 +237,6 @@ func TestRequestLoggingMiddlewareRedactsClaimCeremonySecrets(t *testing.T) {
 		"token_type":   "Bearer",
 	}, records[1].Attrs["response_body"]))
 
-	// The attempt token is a path segment on the claim endpoints, so the path
-	// needs masking (the route pattern carries no value and stays readable).
 	require.Equal(t, "/v1/agent/claims/cla_"+redactedLogValue+"/complete", records[2].Attrs["path"])
 	require.Equal(t, "/v1/agent/claims/{claimAttemptToken}/complete", records[2].Attrs["route"])
 }

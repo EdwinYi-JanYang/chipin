@@ -7,8 +7,6 @@ import (
 	authservice "github.com/pl3lee/chipin/api/internal/service/auth"
 )
 
-// AuthService is the API layer's view of the auth service: sessions, API keys,
-// the signed-in user and Google sign-in.
 type AuthService interface {
 	LoginWithGoogle(ctx context.Context, input authservice.LoginWithGoogleInput) (authservice.LoginWithGoogleOutput, error)
 	CreateTestSession(ctx context.Context, input authservice.CreateTestSessionInput) (authservice.CreateTestSessionOutput, error)
@@ -22,7 +20,6 @@ type AuthService interface {
 	UpdateMe(ctx context.Context, input authservice.UpdateMeInput) (authservice.UpdateMeOutput, error)
 }
 
-// AgentAuthService is the API layer's view of the agent registration ceremony.
 type AgentAuthService interface {
 	Register(ctx context.Context, input agentauthservice.RegisterInput) (agentauthservice.RegisterOutput, error)
 	StartClaim(ctx context.Context, input agentauthservice.StartClaimInput) (agentauthservice.StartClaimOutput, error)

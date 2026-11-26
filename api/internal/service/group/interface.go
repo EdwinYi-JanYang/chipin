@@ -9,7 +9,6 @@ import (
 	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 )
 
-// GroupRepository is the group persistence this service needs.
 type GroupRepository interface {
 	CreateGroup(ctx context.Context, group domaingroup.Group, viaAgent bool) (domaingroup.Group, error)
 	GetGroup(ctx context.Context, groupID uuid.UUID) (domaingroup.Group, error)
@@ -27,7 +26,6 @@ type GroupRepository interface {
 	ListClaimablePlaceholders(ctx context.Context, groupID uuid.UUID) ([]domainuser.User, error)
 }
 
-// PersonRepository resolves and creates the people a group contains.
 type PersonRepository interface {
 	GetPerson(ctx context.Context, personID uuid.UUID) (domainuser.User, error)
 	FindPersonByEmail(ctx context.Context, email string) (domainuser.User, error)
@@ -44,8 +42,6 @@ type BalanceChecker interface {
 	GetGroupBalances(ctx context.Context, input balanceservice.GroupBalancesInput) (balanceservice.GroupBalancesOutput, error)
 }
 
-// MemberSpec is one member of a new group: an existing person by id, or a new
-// person by name and optional email.
 type MemberSpec struct {
 	PersonID uuid.UUID
 	Name     string

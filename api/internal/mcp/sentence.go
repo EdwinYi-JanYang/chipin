@@ -13,7 +13,6 @@ import (
 
 const you = "you"
 
-// personLabel names a person in a sentence: "you" for the caller.
 func personLabel(user domainuser.User, actorID uuid.UUID) string {
 	if user.ID == actorID {
 		return you
@@ -25,7 +24,6 @@ func personLabel(user domainuser.User, actorID uuid.UUID) string {
 	return strings.TrimSpace(user.Name)
 }
 
-// personViewLabel names a person from a view.
 func personViewLabel(person PersonView, actorID uuid.UUID) string {
 	if person.ID == actorID.String() {
 		return you
@@ -37,7 +35,6 @@ func personViewLabel(person PersonView, actorID uuid.UUID) string {
 	return strings.TrimSpace(person.Name)
 }
 
-// joinLabels renders a list as "a, b and c".
 func joinLabels(labels []string) string {
 	switch len(labels) {
 	case 0:
@@ -51,8 +48,6 @@ func joinLabels(labels []string) string {
 	}
 }
 
-// groupPhrase names the group of an expense in a sentence, or nothing for a
-// direct expense.
 func groupPhrase(groupName string) string {
 	trimmed := strings.TrimSpace(groupName)
 	if trimmed == "" {
@@ -62,7 +57,6 @@ func groupPhrase(groupName string) string {
 	return " in " + trimmed
 }
 
-// payerPhrase describes who paid an expense: "you paid" or "Sam Chen paid".
 func payerPhrase(payers []domainexpense.Payer, actorID uuid.UUID) string {
 	if len(payers) == 0 {
 		return "nobody paid"
@@ -99,8 +93,6 @@ func sharePhrase(shares []domainexpense.Share, currency money.Currency, actorID 
 	return composeShares(labels, common, equal)
 }
 
-// shareViewPhrase lists the computed shares of a dry run the way sharePhrase
-// lists stored ones.
 func shareViewPhrase(shares []ShareView, actorID uuid.UUID) string {
 	labels := make([]string, 0, len(shares))
 	common := ""
@@ -118,8 +110,6 @@ func shareViewPhrase(shares []ShareView, actorID uuid.UUID) string {
 	return composeShares(labels, common, equal)
 }
 
-// composeShares says "15.00 each" for an even split and lists the shares
-// otherwise.
 func composeShares(labels []string, common string, equal bool) string {
 	switch {
 	case len(labels) == 0:
@@ -131,13 +121,10 @@ func composeShares(labels []string, common string, equal bool) string {
 	}
 }
 
-// expensePhrase describes an expense in one clause: description, total, currency
-// and group.
 func expensePhrase(description string, totalMinor int64, currency money.Currency, groupName string) string {
 	return `"` + description + `" ` + moneyAmount(totalMinor, currency) + groupPhrase(groupName)
 }
 
-// groupPhraseOf describes a group with its kind, currency and member count.
 func groupPhraseOf(group domaingroup.Group) string {
 	label := group.Name + " (" + string(group.Kind) + ", " + group.DefaultCurrency.String() + ", " + memberCount(len(group.Members)) + ")"
 	if group.IsArchived() {
@@ -155,7 +142,6 @@ func memberCount(count int) string {
 	return strconv.Itoa(count) + " members"
 }
 
-// plural picks the singular or plural word for a count.
 func plural(count int, singular, pluralForm string) string {
 	if count == 1 {
 		return singular

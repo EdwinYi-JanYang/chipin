@@ -2,10 +2,8 @@ package category
 
 import "slices"
 
-// ID identifies one category of the fixed list.
 type ID string
 
-// Section is the group a category is listed under in the picker.
 type Section string
 
 const (
@@ -124,24 +122,20 @@ var byID = func() map[ID]Category {
 	return index
 }()
 
-// All returns a copy of the fixed category list in spec order.
 func All() []Category {
 	return slices.Clone(all)
 }
 
-// ByID returns the category with that id.
 func ByID(id ID) (Category, bool) {
 	category, ok := byID[id]
 	return category, ok
 }
 
-// IsValid reports whether id is one of the fixed categories.
 func IsValid(id ID) bool {
 	_, ok := byID[id]
 	return ok
 }
 
-// SectionOf returns the section a category id belongs to.
 func SectionOf(id ID) (Section, bool) {
 	category, ok := byID[id]
 	if !ok {
@@ -150,7 +144,6 @@ func SectionOf(id ID) (Section, bool) {
 	return category.Section, true
 }
 
-// SectionLabel returns the human label of a section, or "" for an unknown section.
 func SectionLabel(section Section) string {
 	switch section {
 	case SectionFood:

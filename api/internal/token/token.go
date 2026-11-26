@@ -1,9 +1,4 @@
 // Package token generates and hashes opaque bearer tokens.
-//
-// Sessions, API keys, and agent-registration claim tokens all use the same
-// scheme: a high-entropy random value, optionally carrying a recognisable
-// prefix, stored as a base64url-encoded SHA-256 hash. Sharing the helpers here
-// keeps the hash scheme identical everywhere a token is issued or looked up.
 package token
 
 import (

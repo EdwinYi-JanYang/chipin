@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu"
 import type { GroupBody } from "~/generated/api/model"
+import { pluralize } from "~/lib/plural"
 import { groupKind } from "./group-kind"
 import { GroupKindIcon } from "./group-kind-icon"
 import { groupExportCsvUrl, groupImportUrl } from "./group-links"
@@ -64,10 +65,8 @@ export function GroupHeader({
             {isArchived ? <Badge variant="secondary">Archived</Badge> : null}
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-muted-foreground text-sm">
-            <AvatarStack people={members} max={4} size="sm" />
-            <span>
-              {members.length} {members.length === 1 ? "person" : "people"}
-            </span>
+            <AvatarStack people={members} size="sm" />
+            <span>{pluralize(members.length, "person", "people")}</span>
           </div>
         </div>
       </div>

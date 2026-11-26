@@ -11,10 +11,12 @@ import { Button } from "~/components/ui/button"
 import { usePostV1ExpensesByExpenseIdRestore } from "~/generated/api/client"
 import type { Expense } from "~/generated/api/model"
 import { formatMoney } from "~/lib/money"
+import { displayName, midSentenceName } from "~/lib/person-name"
 import { cn } from "~/lib/utils"
 
 export type ExpenseRowProps = {
   expense: Expense
+  meId: string
   showGroup?: boolean
 }
 
@@ -35,19 +37,18 @@ const dateLabel = (value: string) => {
   }).format(date)
 }
 
-const payerNames = (expense: Expense) => {
+const payerNames = (expense: Expense, meId: string) => {
   const payers = expense.payers ?? []
   if (payers.length === 0) {
     return "Nobody"
   }
-  if (payers.length === 1) {
-    return payers[0].person.name
-  }
-  if (payers.length === 2) {
-    return `${payers[0].person.name} and ${payers[1].person.name}`
+
+  const names = payers.map((payer) => displayName(payer.person, meId))
+  if (names.length <= 2) {
+    return names.join(" and ")
   }
 
-  return `${payers[0].person.name} and ${payers.length - 1} others`
+  return `${names[0]} and ${names.length - 1} others`
 }
 
 export const expenseEffect = (amountMinor: number) => {
@@ -98,7 +99,11 @@ function RestoreExpense({ expenseId }: { expenseId: string }) {
 const rowClassName =
   "flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-muted/60"
 
-export function ExpenseRow({ expense, showGroup = false }: ExpenseRowProps) {
+export function ExpenseRow({
+  expense,
+  meId,
+  showGroup = false,
+}: ExpenseRowProps) {
   const location = useLocation()
   const params = new URLSearchParams(location.search)
   params.set("expense", expense.id)
@@ -116,11 +121,11 @@ export function ExpenseRow({ expense, showGroup = false }: ExpenseRowProps) {
         </span>
         <span className="min-w-0 flex-1 truncate text-muted-foreground text-sm">
           <span className="font-medium text-foreground">
-            {from?.person.name ?? "Someone"}
+            {displayName(from?.person, meId)}
           </span>{" "}
           paid{" "}
           <span className="font-medium text-foreground">
-            {receiver?.person.name ?? to?.person.name ?? "someone"}
+            {midSentenceName(receiver?.person ?? to?.person, meId)}
           </span>
           {showGroup && expense.group_name ? (
             <span className="text-muted-foreground">
@@ -166,7 +171,7 @@ export function ExpenseRow({ expense, showGroup = false }: ExpenseRowProps) {
           ) : null}
         </span>
         <span className="block truncate text-muted-foreground text-xs">
-          {payerNames(expense)} paid{" "}
+          {payerNames(expense, meId)} paid{" "}
           {formatMoney(expense.total_minor, expense.currency)}
           {showGroup && expense.group_name ? ` · ${expense.group_name}` : ""}
         </span>

@@ -14,8 +14,6 @@ import (
 	expenseservice "github.com/pl3lee/chipin/api/internal/service/expense"
 )
 
-// ExpenseWriteResult is the structured result of add_expense and update_expense:
-// the saved expense, or the computed shares of a dry run.
 type ExpenseWriteResult struct {
 	DryRun   bool         `json:"dry_run"`
 	Expense  *ExpenseView `json:"expense"`
@@ -24,18 +22,15 @@ type ExpenseWriteResult struct {
 	Currency string       `json:"currency"`
 }
 
-// ListExpensesResult is one page of expenses.
 type ListExpensesResult struct {
 	Expenses   []ExpenseView `json:"expenses"`
 	NextCursor *string       `json:"next_cursor"`
 }
 
-// ExpenseResult is one expense a write returned.
 type ExpenseResult struct {
 	Expense ExpenseView `json:"expense"`
 }
 
-// AddCommentResult is the comment that was added.
 type AddCommentResult struct {
 	ExpenseID string      `json:"expense_id"`
 	Comment   CommentView `json:"comment"`
@@ -112,8 +107,6 @@ func (t *toolset) updateExpense(ctx context.Context, c *call, in updateExpenseAr
 	return expenseWriteResult(updated, c, "Updated")
 }
 
-// previewExpense computes the shares of a dry run and reports them without
-// saving anything.
 func (t *toolset) previewExpense(ctx context.Context, c *call, input domainexpense.Input, update bool) (*sdk.CallToolResult, ExpenseWriteResult, error) {
 	validated, err := input.Validated()
 	if err != nil {

@@ -49,6 +49,8 @@ import type {
 } from "~/generated/api/model"
 import { successData } from "~/lib/api-response"
 import { stopHotkeyPropagation } from "~/lib/hotkey-guard"
+import { displayName, midSentenceName } from "~/lib/person-name"
+import { pluralize } from "~/lib/plural"
 import { cn } from "~/lib/utils"
 
 export function ExpenseDetailSheetHost() {
@@ -107,8 +109,8 @@ const repeatLabel: Record<string, string> = {
   yearly: "yearly",
 }
 
-const activitySentence = (activity: ActivityBody) => {
-  const actor = activity.actor?.name ?? "Someone"
+const activitySentence = (activity: ActivityBody, meId: string) => {
+  const actor = displayName(activity.actor, meId, "Someone")
   const description = activity.payload?.expense_description
   switch (activity.kind) {
     case "expense_created":
@@ -199,8 +201,7 @@ function ExpenseDetail({
   meId: string
   onClose: () => void
 }) {
-  const personName = (person: Person) =>
-    person.id === meId ? "You" : person.name
+  const personName = (person: Person) => displayName(person, meId)
   const editor = useOptionalExpenseEditor()
   const settleUp = useOptionalSettleUp()
   const queryClient = useQueryClient()
@@ -370,12 +371,12 @@ function ExpenseDetail({
 
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
         <p className="text-muted-foreground text-xs">
-          Added by {expense.created_by.name} on{" "}
+          Added by {midSentenceName(expense.created_by, meId)} on{" "}
           {formatDate(expense.created_at.slice(0, 10))}
           {deleted
             ? ""
             : expense.updated_by.id !== expense.created_by.id
-              ? ` · edited by ${expense.updated_by.name}`
+              ? ` · edited by ${midSentenceName(expense.updated_by, meId)}`
               : expense.updated_at !== expense.created_at
                 ? " · edited"
                 : ""}
@@ -438,7 +439,7 @@ function ExpenseDetail({
                 ) : null}
                 {expense.split_method === "shares" && share.value ? (
                   <span className="text-muted-foreground text-xs">
-                    {share.value} shares
+                    {pluralize(Number(share.value), "share")}
                   </span>
                 ) : null}
                 <Money
@@ -469,15 +470,14 @@ function ExpenseDetail({
                   </div>
                   <p className="text-muted-foreground text-xs">
                     {(item.person_ids ?? [])
-                      .map((personId) => {
-                        if (personId === meId) {
-                          return "you"
-                        }
-                        const share = (expense.shares ?? []).find(
-                          (candidate) => candidate.person.id === personId
+                      .map((personId) =>
+                        midSentenceName(
+                          (expense.shares ?? []).find(
+                            (candidate) => candidate.person.id === personId
+                          )?.person,
+                          meId
                         )
-                        return share?.person.name ?? "someone"
-                      })
+                      )
                       .join(", ")}
                   </p>
                 </div>
@@ -569,7 +569,7 @@ function ExpenseDetail({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm">
                     <span className="font-medium">
-                      {comment.author.id === meId ? "You" : comment.author.name}
+                      {displayName(comment.author, meId)}
                     </span>{" "}
                     <span className="text-muted-foreground text-xs">
                       {formatTime(comment.created_at)}
@@ -656,7 +656,7 @@ function ExpenseDetail({
                   />
                   <div className="min-w-0 flex-1">
                     <p className="flex flex-wrap items-center gap-1.5">
-                      {activitySentence(activity)}
+                      {activitySentence(activity, meId)}
                       {activity.via_agent ? (
                         <span className="rounded-full bg-secondary px-1.5 py-0.5 font-medium text-[9px] text-secondary-foreground uppercase tracking-[0.08em]">
                           via agent

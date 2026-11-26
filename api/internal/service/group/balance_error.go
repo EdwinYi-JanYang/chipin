@@ -6,7 +6,6 @@ import (
 	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
 )
 
-// BalanceNotSettledError explains which member's balance blocks a removal.
 type BalanceNotSettledError struct {
 	Detail string
 }

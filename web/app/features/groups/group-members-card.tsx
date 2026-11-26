@@ -36,6 +36,8 @@ import {
   usePostV1GroupsByGroupIdMembers,
 } from "~/generated/api/client"
 import type { GroupBody, GroupMemberBody } from "~/generated/api/model"
+import { displayName } from "~/lib/person-name"
+import { pluralize } from "~/lib/plural"
 
 import { groupErrorMessage } from "./group-error"
 import { PersonSearch } from "./person-search"
@@ -125,7 +127,7 @@ export function GroupMembersCard({ group, meId }: GroupMembersCardProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>Members</CardTitle>
           <span className="text-muted-foreground text-xs">
-            {members.length} {members.length === 1 ? "person" : "people"}
+            {pluralize(members.length, "person", "people")}
           </span>
         </div>
         <CardDescription>
@@ -150,10 +152,7 @@ export function GroupMembersCard({ group, meId }: GroupMembersCardProps) {
                 />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-medium text-sm">
-                    {member.name}
-                    {isMe ? (
-                      <span className="text-muted-foreground"> (you)</span>
-                    ) : null}
+                    {displayName(member, meId)}
                   </p>
                   <p className="truncate text-muted-foreground text-xs">
                     {member.email
@@ -164,7 +163,7 @@ export function GroupMembersCard({ group, meId }: GroupMembersCardProps) {
                 </div>
                 {!isMe ? (
                   <Button
-                    aria-label={`Remove ${member.name}`}
+                    aria-label={`Remove ${displayName(member, meId)}`}
                     onClick={() => {
                       setRemoveError(null)
                       setRemoving(member)

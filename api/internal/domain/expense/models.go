@@ -23,7 +23,6 @@ const MaxDescriptionLength = 200
 // app renders payments from the payer and share people instead.
 const PaymentDescription = "Payment"
 
-// Kind separates a normal expense from a payment recorded to settle up.
 type Kind string
 
 const (
@@ -31,12 +30,10 @@ const (
 	KindPayment Kind = "payment"
 )
 
-// Valid reports whether the kind is one the API accepts.
 func (k Kind) Valid() bool {
 	return k == KindExpense || k == KindPayment
 }
 
-// ParseKind validates a wire kind such as a list filter.
 func ParseKind(raw string) (Kind, error) {
 	kind := Kind(strings.TrimSpace(raw))
 	if !kind.Valid() {
@@ -46,7 +43,6 @@ func ParseKind(raw string) (Kind, error) {
 	return kind, nil
 }
 
-// Repeat is how often a recurring expense repeats.
 type Repeat string
 
 const (
@@ -57,7 +53,6 @@ const (
 	RepeatYearly   Repeat = "yearly"
 )
 
-// Valid reports whether the repeat is one the API accepts, including none.
 func (r Repeat) Valid() bool {
 	switch r {
 	case RepeatNone, RepeatWeekly, RepeatBiweekly, RepeatMonthly, RepeatYearly:
@@ -67,12 +62,10 @@ func (r Repeat) Valid() bool {
 	}
 }
 
-// Active reports whether the repeat creates a recurring schedule.
 func (r Repeat) Active() bool {
 	return r.Valid() && r != RepeatNone
 }
 
-// ParseRepeat validates a wire repeat, treating an empty value as none.
 func ParseRepeat(raw string) (Repeat, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
@@ -111,7 +104,6 @@ func daysInMonth(year int, month time.Month) int {
 	return time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC).Day()
 }
 
-// Payer is one person who paid part of the total.
 type Payer struct {
 	Person    domainuser.User
 	PaidMinor int64
@@ -125,7 +117,6 @@ type Share struct {
 	Value     string
 }
 
-// Item is one itemized line and the people it is assigned to.
 type Item struct {
 	ID          uuid.UUID
 	Name        string
@@ -133,7 +124,6 @@ type Item struct {
 	People      []domainuser.User
 }
 
-// Expense is a stored expense or payment with its people resolved.
 type Expense struct {
 	ID                  uuid.UUID
 	Kind                Kind
@@ -163,17 +153,14 @@ type Expense struct {
 	DeletedAt           time.Time
 }
 
-// HasReceipt reports whether a receipt file is attached.
 func (e Expense) HasReceipt() bool {
 	return strings.TrimSpace(e.ReceiptPath) != ""
 }
 
-// IsPayment reports whether the entry is a payment.
 func (e Expense) IsPayment() bool {
 	return e.Kind == KindPayment
 }
 
-// Deleted reports whether the expense was soft deleted.
 func (e Expense) Deleted() bool {
 	return !e.DeletedAt.IsZero()
 }
@@ -215,14 +202,12 @@ type Participant struct {
 	Value    string
 }
 
-// ItemInput is one itemized line as the client sent it.
 type ItemInput struct {
 	Name        string
 	AmountMinor int64
 	PersonIDs   []uuid.UUID
 }
 
-// SplitInput is the requested split of an expense.
 type SplitInput struct {
 	Method       domainsplit.Method
 	Participants []Participant
@@ -230,7 +215,6 @@ type SplitInput struct {
 	ExtrasMinor  int64
 }
 
-// Input is a create or update request for an expense or payment.
 type Input struct {
 	Kind        Kind
 	GroupID     uuid.UUID
@@ -245,7 +229,6 @@ type Input struct {
 	Repeat      Repeat
 }
 
-// PaymentInput is a request to record money one person sent another.
 type PaymentInput struct {
 	GroupID      uuid.UUID
 	FromPersonID uuid.UUID
@@ -336,8 +319,6 @@ func normalizeItems(items []ItemInput) []ItemInput {
 	return out
 }
 
-// ComputedShares validates the split through internal/domain/split and returns
-// the owed rows with the raw input value kept per person.
 func (i Input) ComputedShares() ([]Share, error) {
 	splitInput := domainsplit.Input{
 		Currency:     i.Currency,

@@ -1,5 +1,6 @@
 import type { ActivityBody, ActivityPayloadBody } from "~/generated/api/model"
 import { formatMoney } from "~/lib/money"
+import { displayName, midSentenceName } from "~/lib/person-name"
 
 export type ActivitySegment = {
   emphasis?: boolean
@@ -25,21 +26,14 @@ export type ActivityEffect = {
 const plain = (text: string): ActivitySegment => ({ text })
 const strong = (text: string): ActivitySegment => ({ emphasis: true, text })
 
-const actorName = (activity: ActivityBody, meId: string) => {
-  if (!activity.actor) {
-    return "Someone"
-  }
-  if (activity.actor.id === meId) {
-    return "You"
-  }
-  return activity.actor.name
-}
+const actorName = (activity: ActivityBody, meId: string) =>
+  displayName(activity.actor, meId, "Someone")
 
 const isMe = (activity: ActivityBody, meId: string) =>
   activity.actor?.id === meId
 
-const subjectName = (activity: ActivityBody) =>
-  activity.payload.subject_person?.name ?? "someone"
+const subjectName = (activity: ActivityBody, meId: string) =>
+  midSentenceName(activity.payload.subject_person, meId)
 
 const expenseName = (activity: ActivityBody) =>
   activity.payload.expense_description?.trim() || "an expense"
@@ -154,7 +148,7 @@ const activitySegments = (
       return [
         actor,
         plain(" added "),
-        strong(subjectName(activity)),
+        strong(subjectName(activity, meId)),
         plain(" to "),
         strong(groupName(activity) || "the group"),
       ]
@@ -162,20 +156,24 @@ const activitySegments = (
       return [
         actor,
         plain(" removed "),
-        strong(subjectName(activity)),
+        strong(subjectName(activity, meId)),
         plain(" from "),
         strong(groupName(activity) || "the group"),
       ]
     case "member_joined":
       return [
-        isMe(activity, meId) ? plain("You") : strong(subjectName(activity)),
+        isMe(activity, meId)
+          ? plain("You")
+          : strong(subjectName(activity, meId)),
         plain(" joined "),
         strong(groupName(activity) || "the group"),
       ]
     case "placeholder_claimed":
       return withGroup(
         [
-          isMe(activity, meId) ? plain("You") : strong(subjectName(activity)),
+          isMe(activity, meId)
+            ? plain("You")
+            : strong(subjectName(activity, meId)),
           plain(
             isMe(activity, meId)
               ? " claimed your place"
@@ -188,7 +186,7 @@ const activitySegments = (
       return [
         actor,
         plain(" reminded "),
-        strong(subjectName(activity)),
+        strong(subjectName(activity, meId)),
         ...(groupName(activity)
           ? [plain(" about "), strong(groupName(activity))]
           : []),
@@ -212,6 +210,10 @@ export const activityEffect = (
   defaultCurrency: string
 ): ActivityEffect | null => {
   if (activity.my_effect_minor === 0) {
+    return null
+  }
+
+  if (activity.kind === "expense_deleted") {
     return null
   }
 

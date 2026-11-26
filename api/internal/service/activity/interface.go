@@ -8,8 +8,6 @@ import (
 	domainactivity "github.com/pl3lee/chipin/api/internal/domain/activity"
 )
 
-// ActivityRepository is the activity read side: the recipient feed, unread
-// count, marking read and one expense's history.
 type ActivityRepository interface {
 	ListFeed(ctx context.Context, query domainactivity.FeedQuery) (domainactivity.FeedPage, error)
 	ListExpenseHistory(ctx context.Context, userID, expenseID uuid.UUID) ([]domainactivity.FeedItem, error)

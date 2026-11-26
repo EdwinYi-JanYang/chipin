@@ -13,13 +13,11 @@ import (
 	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
 )
 
-// GroupMemberBody is a Person plus their default split weight.
 type GroupMemberBody struct {
 	persontransport.Person
 	DefaultWeight *int32 `json:"default_weight"`
 }
 
-// GroupBody is the Group shape every group endpoint returns.
 type GroupBody struct {
 	ID              string            `json:"id"`
 	Name            string            `json:"name"`
@@ -32,7 +30,6 @@ type GroupBody struct {
 	InviteURL       string            `json:"invite_url"`
 }
 
-// NewGroupBody maps a domain group onto the REST shape.
 func NewGroupBody(group domaingroup.Group, publicAppOrigin string) GroupBody {
 	members := make([]GroupMemberBody, 0, len(group.Members))
 	for _, member := range group.Members {
@@ -73,9 +70,9 @@ func formatOptionalTimestamp(value *time.Time) *string {
 	return &formatted
 }
 
-// MapError translates group and person domain errors into HTTP responses.
 func MapError(ctx context.Context, err error) error {
 	var balanceErr *groupservice.BalanceNotSettledError
+	var missingWeightsErr *groupservice.MissingDefaultWeightMembersError
 
 	switch {
 	case errors.As(err, &balanceErr):
@@ -97,6 +94,8 @@ func MapError(ctx context.Context, err error) error {
 		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "kind must be one of home, trip, couple, other")
 	case errors.Is(err, domaingroup.ErrInvalidCurrency):
 		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidCurrency, "default_currency must be three uppercase letters")
+	case errors.As(err, &missingWeightsErr):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, missingWeightsErr.Error())
 	case errors.Is(err, domaingroup.ErrInvalidWeight):
 		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "weight must be a positive whole number")
 	case errors.Is(err, domaingroup.ErrInvalidMember):

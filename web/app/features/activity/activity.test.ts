@@ -190,6 +190,16 @@ describe("describeActivity", () => {
     ).toBe("Sam Rivera reminded Grandma about Lisbon trip")
   })
 
+  it("names the person a reminder or member change is about", () => {
+    const aboutMe = { subject_person: me }
+    expect(
+      sentence(activity("member_added", { ...trip, payload: aboutMe }))
+    ).toBe("Sam Rivera added you to Lisbon trip")
+    expect(
+      sentence(activity("reminder_sent", { ...trip, payload: aboutMe }))
+    ).toBe("Sam Rivera reminded you about Lisbon trip")
+  })
+
   it("speaks in the first person for my own actions", () => {
     expect(
       sentence(
@@ -246,6 +256,15 @@ describe("activityEffect", () => {
         "USD"
       )
     ).toMatchObject({ label: "you received" })
+  })
+
+  it("hides the effect of a deleted expense", () => {
+    expect(
+      activityEffect(
+        activity("expense_deleted", { my_effect_minor: -4210 }),
+        "USD"
+      )
+    ).toBeNull()
   })
 
   it("uses the payload currency and hides zero effects", () => {

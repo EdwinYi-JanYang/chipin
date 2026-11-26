@@ -13,7 +13,6 @@ const (
 	// 6-digit code is guess-bounded by lockout, not by entropy.
 	MaxUserCodeAttempts = 5
 
-	// UserCodeDigits is the length of the code the user types on the claim page.
 	UserCodeDigits = 6
 
 	// ClaimedPollGrace is the minimum time an agent has to pick up its
