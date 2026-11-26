@@ -1,5 +1,6 @@
 import { Money } from "~/components/money"
 import { Skeleton } from "~/components/ui/skeleton"
+import { displayName } from "~/lib/person-name"
 import { cn } from "~/lib/utils"
 
 import type { CurrencyTotal, DebtLine } from "./group-balance"
@@ -27,22 +28,26 @@ function DebtRow({ debt, meId }: { debt: DebtLine; meId: string }) {
         {iOwe ? (
           <>
             You owe{" "}
-            <span className="font-medium text-foreground">{debt.to.name}</span>
+            <span className="font-medium text-foreground">
+              {displayName(debt.to, meId)}
+            </span>
           </>
         ) : owesMe ? (
           <>
             <span className="font-medium text-foreground">
-              {debt.from.name}
+              {displayName(debt.from, meId)}
             </span>{" "}
             owes you
           </>
         ) : (
           <>
             <span className="font-medium text-foreground">
-              {debt.from.name}
+              {displayName(debt.from, meId)}
             </span>{" "}
             owes{" "}
-            <span className="font-medium text-foreground">{debt.to.name}</span>
+            <span className="font-medium text-foreground">
+              {displayName(debt.to, meId)}
+            </span>
           </>
         )}
       </span>

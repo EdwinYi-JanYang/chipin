@@ -1,5 +1,6 @@
 import { Plus, X } from "lucide-react"
 import type { Dispatch } from "react"
+import { Link } from "react-router"
 
 import { Money } from "~/components/money"
 import { PersonAvatar } from "~/components/person-avatar"
@@ -7,6 +8,8 @@ import { Button } from "~/components/ui/button"
 import { Checkbox } from "~/components/ui/checkbox"
 import { Input } from "~/components/ui/input"
 import { Skeleton } from "~/components/ui/skeleton"
+import { displayName } from "~/lib/person-name"
+import { pluralize } from "~/lib/plural"
 import { cn } from "~/lib/utils"
 
 import {
@@ -23,6 +26,7 @@ import type { EditorPerson } from "./use-editor-data"
 
 export type SplitPanelProps = {
   currency: string
+  defaultSplitGroup?: { id: string; name: string } | null
   directory: Record<string, EditorPerson>
   dispatch: Dispatch<ExpenseEditorAction>
   error?: string | null
@@ -54,8 +58,7 @@ const remainingLabel = (state: ExpenseEditorState) => {
       ).length
       return (
         <span className="text-muted-foreground">
-          Split equally between {included}{" "}
-          {included === 1 ? "person" : "people"}
+          Split equally between {pluralize(included, "person", "people")}
         </span>
       )
     }
@@ -132,6 +135,7 @@ const methodValue = (state: ExpenseEditorState, personId: string) =>
 
 export function SplitPanel({
   currency,
+  defaultSplitGroup,
   directory,
   dispatch,
   error,
@@ -144,6 +148,10 @@ export function SplitPanel({
   const included = state.participants.filter(
     (participant) => participant.included
   )
+  const settingsGroup =
+    state.splitMethod === "shares" && defaultSplitGroup
+      ? defaultSplitGroup
+      : null
 
   return (
     <div className="space-y-3 rounded-[10px] border border-border bg-muted/30 p-3">
@@ -177,6 +185,18 @@ export function SplitPanel({
         </p>
       ) : null}
 
+      {settingsGroup ? (
+        <p className="text-muted-foreground text-xs">
+          Default split from group settings ·{" "}
+          <Link
+            className="underline underline-offset-2 hover:text-foreground"
+            to={`/app/groups/${settingsGroup.id}?tab=settings`}
+          >
+            {settingsGroup.name} settings
+          </Link>
+        </p>
+      ) : null}
+
       <div className="space-y-1">
         {state.peopleIds.map((personId) => {
           const person = directory[personId]
@@ -193,7 +213,7 @@ export function SplitPanel({
               key={personId}
             >
               <Checkbox
-                aria-label={`Split with ${person?.name ?? "person"}`}
+                aria-label={`Split with ${displayName(person, meId, "person")}`}
                 checked={isIncluded}
                 onCheckedChange={() =>
                   dispatch({ type: "toggleParticipant", personId })
@@ -206,14 +226,14 @@ export function SplitPanel({
                 size="sm"
               />
               <span className="min-w-0 flex-1 truncate text-sm">
-                {personId === meId ? "You" : (person?.name ?? "Unknown")}
+                {displayName(person, meId, "Unknown")}
               </span>
               {isIncluded &&
               state.splitMethod !== "equal" &&
               state.splitMethod !== "itemized" ? (
                 <span className="flex items-center gap-1">
                   <Input
-                    aria-label={`${person?.name ?? "Person"} split value`}
+                    aria-label={`${displayName(person, meId, "Person")} split value`}
                     className="h-8 w-24 text-right font-mono text-sm"
                     inputMode="decimal"
                     onChange={(event) =>
@@ -334,9 +354,7 @@ export function SplitPanel({
                         name={person?.name ?? "?"}
                         size="sm"
                       />
-                      {participant.personId === meId
-                        ? "You"
-                        : (person?.name ?? "Unknown")}
+                      {displayName(person, meId, "Unknown")}
                     </button>
                   )
                 })}

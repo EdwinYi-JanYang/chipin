@@ -1,19 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query"
-import {
-  CalendarDays,
-  FileText,
-  ImagePlus,
-  Loader2,
-  Trash2,
-} from "lucide-react"
+import { CalendarDays } from "lucide-react"
 import { useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { toast } from "sonner"
+
 import { Button } from "~/components/ui/button"
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog"
@@ -38,11 +32,10 @@ import type {
 } from "~/generated/api/model"
 import { evaluateAmountExpression } from "~/lib/amount-expression"
 import { successData } from "~/lib/api-response"
-import { CURRENCY_OPTIONS } from "~/lib/currencies"
 import { stopHotkeyPropagation } from "~/lib/hotkey-guard"
 import { formatMoney } from "~/lib/money"
-import { ApiError } from "~/lib/orval-fetch"
-import { cn } from "~/lib/utils"
+import { displayName } from "~/lib/person-name"
+import { AmountField } from "./amount-field"
 import { guessCategory } from "./category-guess"
 import {
   CategoryPicker,
@@ -50,6 +43,8 @@ import {
   fallbackCategories,
 } from "./category-picker"
 import type { ExpenseEditorOpenOptions } from "./editor-context"
+import { errorField, errorMessage, type FieldError } from "./editor-errors"
+import { EditorFooter } from "./editor-footer"
 import {
   buildExpenseInput,
   createEditorState,
@@ -65,11 +60,12 @@ import {
   REPEAT_LABELS,
   REPEAT_OPTIONS,
   type RepeatOption,
-  SPLIT_METHOD_SENTENCE,
   stateFromExpense,
   todayISO,
 } from "./editor-state"
 import { PaidByPanel } from "./paid-by-panel"
+import { ReceiptField } from "./receipt-field"
+import { SentenceSummary } from "./sentence-summary"
 import { SplitPanel } from "./split-panel"
 import {
   type EditorPerson,
@@ -82,99 +78,6 @@ export type ExpenseEditorDialogProps = {
   onClose: () => void
   open: boolean
   options: ExpenseEditorOpenOptions
-}
-
-type FieldName =
-  | "amount"
-  | "category"
-  | "date"
-  | "description"
-  | "general"
-  | "payer"
-  | "split"
-  | "with"
-
-type FieldError = {
-  field: FieldName
-  message: string
-}
-
-const errorMessage = (error: unknown) =>
-  error instanceof Error && error.message !== ""
-    ? error.message
-    : "Something went wrong. Please try again."
-
-const fieldForError = (message: string): FieldName => {
-  const lower = message.toLowerCase()
-  if (lower.includes("payer") || lower.includes("paid")) {
-    return "payer"
-  }
-  if (
-    lower.includes("split") ||
-    lower.includes("percent") ||
-    lower.includes("share") ||
-    lower.includes("adjust") ||
-    lower.includes("item") ||
-    lower.includes("owed") ||
-    lower.includes("assign")
-  ) {
-    return "split"
-  }
-  if (lower.includes("description")) {
-    return "description"
-  }
-  if (lower.includes("categor")) {
-    return "category"
-  }
-  if (lower.includes("date") || lower.includes("repeat")) {
-    return "date"
-  }
-  if (
-    lower.includes("currency") ||
-    lower.includes("amount") ||
-    lower.includes("total")
-  ) {
-    return "amount"
-  }
-  return "general"
-}
-
-const errorField = (error: unknown): FieldError => {
-  const message = errorMessage(error)
-  if (error instanceof ApiError) {
-    return {
-      field: fieldForError(message),
-      message,
-    }
-  }
-  return { field: "general", message }
-}
-
-const nameList = (names: string[]) => {
-  if (names.length === 0) {
-    return "nobody"
-  }
-  if (names.length === 1) {
-    return names[0]
-  }
-  if (names.length === 2) {
-    return `${names[0]} and ${names[1]}`
-  }
-
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`
-}
-
-const _splitValueForMethod = (state: ExpenseEditorState) => {
-  switch (state.splitMethod) {
-    case "exact":
-      return "0.00"
-    case "percent":
-      return "0"
-    case "shares":
-      return "1"
-    default:
-      return ""
-  }
 }
 
 const newCategoryList = (
@@ -377,9 +280,7 @@ function ExpenseEditorForm({
     null
   )
   const [previewError, setPreviewError] = useState<string | null>(null)
-  const [dragOver, setDragOver] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const today = todayISO()
 
   const directoryQuery = useEditorDirectory(debouncedQuery)
@@ -400,6 +301,13 @@ function ExpenseEditorForm({
         name: member.name,
       }))
     : directoryQuery.people
+  const defaultSplitGroup = activeGroup
+    ? (directoryQuery.groups.find(
+        (group) =>
+          group.id === activeGroup.id &&
+          group.members.some((member) => member.weight !== null)
+      ) ?? null)
+    : null
 
   const createExpense = usePostV1Expenses()
   const updateExpense = usePutV1ExpensesByExpenseId()
@@ -492,12 +400,18 @@ function ExpenseEditorForm({
               ?.amount ?? "") !== ""
         )
         .map((personId) =>
-          personId === me.id ? "you" : (directory[personId]?.name ?? "someone")
+          personId === me.id
+            ? "you"
+            : displayName(directory[personId], me.id, "someone")
         )
     : [
         state.payers[0]?.personId === me.id
           ? "you"
-          : (directory[state.payers[0]?.personId ?? ""]?.name ?? "someone"),
+          : displayName(
+              directory[state.payers[0]?.personId ?? ""],
+              me.id,
+              "someone"
+            ),
       ]
 
   const togglePanel = (panel: "paid" | "split") => {
@@ -649,7 +563,7 @@ function ExpenseEditorForm({
     }
   }
 
-  const errorFor = (field: FieldName) =>
+  const errorFor = (field: FieldError["field"]) =>
     saveError?.field === field ? saveError.message : null
 
   const itemizedTotal = itemTotalMinor(state)
@@ -683,6 +597,7 @@ function ExpenseEditorForm({
               error={errorFor("with")}
               groupId={state.groupId}
               groups={directoryQuery.groups}
+              meId={me.id}
               onAddPerson={addPerson}
               onChange={(personIds, groupId) => {
                 if (groupId !== state.groupId) {
@@ -763,81 +678,29 @@ function ExpenseEditorForm({
           ) : null}
         </div>
 
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
-            <Input
-              aria-label={`Amount in ${state.currency}`}
-              className="h-12 flex-1 font-mono text-lg"
-              disabled={state.splitMethod === "itemized"}
-              inputMode="decimal"
-              onChange={(event) =>
-                dispatch({ type: "setAmount", value: event.target.value })
-              }
-              placeholder="0.00"
-              value={
-                state.splitMethod === "itemized"
-                  ? formatMoney(itemizedTotal, state.currency)
-                  : state.amount
-              }
-            />
-            <select
-              aria-label="Currency"
-              className="h-12 w-28 rounded-md border border-input bg-card px-2 font-mono text-sm"
-              onChange={(event) =>
-                dispatch({ type: "setCurrency", currency: event.target.value })
-              }
-              value={state.currency}
-            >
-              {CURRENCY_OPTIONS.map((option) => (
-                <option key={option.code} value={option.code}>
-                  {option.code}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex items-center justify-between gap-2 px-1">
-            <span className="text-muted-foreground text-xs">
-              {state.splitMethod === "itemized"
-                ? "Fills in from the items and extras"
-                : amountResult.ok && state.amount.trim() !== ""
-                  ? `= ${formatMoney(amountResult.amountMinor, state.currency)}`
-                  : "Try 12.50+8*2"}
-            </span>
-            {!amountResult.ok &&
-            amountResult.error.code !== "empty" &&
-            state.splitMethod !== "itemized" ? (
-              <span className="text-destructive text-xs">
-                {amountResult.error.message}
-              </span>
-            ) : null}
-          </div>
-          {errorFor("amount") ? (
-            <p className="text-destructive text-xs">{errorFor("amount")}</p>
-          ) : null}
-        </div>
+        <AmountField
+          amount={state.amount}
+          currency={state.currency}
+          error={errorFor("amount")}
+          itemized={state.splitMethod === "itemized"}
+          itemizedTotalMinor={itemizedTotal}
+          onAmountChange={(value) => dispatch({ type: "setAmount", value })}
+          onCurrencyChange={(currency) =>
+            dispatch({ type: "setCurrency", currency })
+          }
+        />
 
         <div className="space-y-2">
-          <p className="text-muted-foreground text-sm">
-            Paid by{" "}
-            <button
-              aria-expanded={state.activePanel === "paid"}
-              className="font-medium text-foreground underline decoration-border decoration-dotted underline-offset-4 hover:decoration-foreground"
-              onClick={() => togglePanel("paid")}
-              type="button"
-            >
-              {nameList(payerNames)}
-            </button>{" "}
-            and split{" "}
-            <button
-              aria-expanded={state.activePanel === "split"}
-              className="font-medium text-foreground underline decoration-border decoration-dotted underline-offset-4 hover:decoration-foreground"
-              onClick={() => togglePanel("split")}
-              type="button"
-            >
-              {SPLIT_METHOD_SENTENCE[state.splitMethod]}
-            </button>
-            .
-          </p>
+          <SentenceSummary
+            activePanel={
+              state.activePanel === "paid" || state.activePanel === "split"
+                ? state.activePanel
+                : null
+            }
+            onTogglePanel={togglePanel}
+            payerNames={payerNames}
+            splitMethod={state.splitMethod}
+          />
           {state.activePanel === "paid" ? (
             <PaidByPanel
               currency={state.currency}
@@ -851,6 +714,7 @@ function ExpenseEditorForm({
           {state.activePanel === "split" ? (
             <SplitPanel
               currency={state.currency}
+              defaultSplitGroup={defaultSplitGroup}
               directory={directory}
               dispatch={dispatch}
               error={previewError ?? errorFor("split")}
@@ -939,133 +803,23 @@ function ExpenseEditorForm({
           value={state.notes}
         />
 
-        <div className="flex items-center gap-3 rounded-md border border-border border-dashed bg-muted/20 p-2">
-          <button
-            className={cn(
-              "flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 text-left transition-colors",
-              dragOver && "bg-accent/60"
-            )}
-            onClick={() => fileInputRef.current?.click()}
-            onDragLeave={() => setDragOver(false)}
-            onDragOver={(event) => {
-              event.preventDefault()
-              setDragOver(true)
-            }}
-            onDrop={(event) => {
-              event.preventDefault()
-              setDragOver(false)
-              acceptFile(event.dataTransfer.files[0])
-            }}
-            type="button"
-          >
-            {previewUrl ? (
-              <img
-                alt="Receipt preview"
-                className="size-12 shrink-0 rounded-md border border-border object-cover"
-                src={previewUrl}
-              />
-            ) : state.receiptUrl && !state.removeReceipt ? (
-              <span className="flex size-12 shrink-0 items-center justify-center rounded-md border border-border bg-card text-muted-foreground">
-                <FileText className="size-5" />
-              </span>
-            ) : (
-              <span className="flex size-12 shrink-0 items-center justify-center rounded-md border border-border border-dashed bg-card text-muted-foreground">
-                <ImagePlus className="size-5" />
-              </span>
-            )}
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-sm">
-                {state.receipt
-                  ? state.receipt.name
-                  : state.receiptUrl && !state.removeReceipt
-                    ? "Receipt attached"
-                    : "Attach a receipt"}
-              </span>
-              <span className="block text-muted-foreground text-xs">
-                Drag, drop or paste an image or PDF up to 10 MB.
-              </span>
-            </span>
-          </button>
-          <input
-            accept="image/jpeg,image/png,image/webp,image/heic,application/pdf"
-            className="hidden"
-            onChange={(event) => {
-              acceptFile(event.target.files?.[0])
-              event.target.value = ""
-            }}
-            ref={fileInputRef}
-            type="file"
-          />
-          <span className="flex shrink-0 flex-col items-end gap-1">
-            <Button
-              onClick={() => fileInputRef.current?.click()}
-              size="sm"
-              type="button"
-              variant="outline"
-            >
-              {state.receipt || (state.receiptUrl && !state.removeReceipt)
-                ? "Replace"
-                : "Attach"}
-            </Button>
-            {state.receipt || (state.receiptUrl && !state.removeReceipt) ? (
-              <span className="flex items-center gap-1">
-                {state.receiptUrl && !state.removeReceipt ? (
-                  <a
-                    className="text-muted-foreground text-xs underline underline-offset-2 hover:text-foreground"
-                    href={state.receiptUrl}
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    View
-                  </a>
-                ) : null}
-                <Button
-                  aria-label="Remove receipt"
-                  onClick={removeReceipt}
-                  size="icon-xs"
-                  type="button"
-                  variant="ghost"
-                >
-                  <Trash2 />
-                </Button>
-              </span>
-            ) : null}
-          </span>
-        </div>
+        <ReceiptField
+          file={state.receipt}
+          onFile={acceptFile}
+          onRemove={removeReceipt}
+          previewUrl={previewUrl}
+          receiptUrl={state.receiptUrl}
+          removeReceipt={state.removeReceipt}
+        />
       </div>
 
-      <DialogFooter className="shrink-0 flex-row items-center justify-end gap-2 bg-card px-5 py-3 sm:px-6">
-        {saveError?.field === "general" ? (
-          <p className="mr-auto text-destructive text-sm">
-            {saveError.message}
-          </p>
-        ) : (
-          <p className="mr-auto hidden text-muted-foreground text-xs sm:block">
-            {groupName ? `${groupName} · ` : ""}
-            <span className="font-mono">
-              {typeof navigator !== "undefined" &&
-              navigator.platform.includes("Mac")
-                ? "⌘"
-                : "Ctrl"}
-              +Enter
-            </span>{" "}
-            to save
-          </p>
-        )}
-        {!state.expenseId ? (
-          <Button
-            onClick={() => save("another")}
-            type="button"
-            variant="outline"
-          >
-            Save and add another
-          </Button>
-        ) : null}
-        <Button disabled={saving} onClick={() => save("close")} type="button">
-          {saving ? <Loader2 className="animate-spin" /> : null}
-          {state.expenseId ? "Update" : "Save"}
-        </Button>
-      </DialogFooter>
+      <EditorFooter
+        editing={state.expenseId !== null}
+        error={saveError?.field === "general" ? saveError.message : null}
+        groupName={groupName}
+        onSave={(mode) => void save(mode)}
+        saving={saving}
+      />
     </div>
   )
 }

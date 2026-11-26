@@ -34,6 +34,7 @@ import {
 } from "~/generated/api/client"
 import type { GroupTotalBody } from "~/generated/api/model"
 import { minorExponent } from "~/lib/money"
+import { displayName } from "~/lib/person-name"
 import { cn } from "~/lib/utils"
 
 import { percentOf, spentByCurrency } from "./group-balance"
@@ -211,10 +212,7 @@ function MemberSpendCard({
                 size="sm"
               />
               <span className="min-w-0 flex-1 truncate text-sm">
-                {member.person.name}
-                {member.person.id === meId ? (
-                  <span className="text-muted-foreground"> (you)</span>
-                ) : null}
+                {displayName(member.person, meId)}
               </span>
             </div>
             <div className="mt-2 grid gap-1.5 pl-8">

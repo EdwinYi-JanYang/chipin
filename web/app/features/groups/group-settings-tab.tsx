@@ -47,6 +47,7 @@ import {
   usePostV1GroupsByGroupIdInviteRotate,
 } from "~/generated/api/client"
 import type { GroupBody } from "~/generated/api/model"
+import { displayName } from "~/lib/person-name"
 
 import {
   formatPercent,
@@ -299,7 +300,7 @@ function SimplifyDebtsCard({ group }: { group: GroupBody }) {
   )
 }
 
-function DefaultSplitCard({ group }: { group: GroupBody }) {
+function DefaultSplitCard({ group, meId }: { group: GroupBody; meId: string }) {
   const queryClient = useQueryClient()
   const update = usePatchV1GroupsByGroupId()
   const members = group.members ?? []
@@ -385,13 +386,13 @@ function DefaultSplitCard({ group }: { group: GroupBody }) {
               size="sm"
             />
             <span className="min-w-0 flex-1 truncate text-sm">
-              {member.name}
+              {displayName(member, meId)}
             </span>
             <span className="text-muted-foreground text-xs tabular-nums">
               {formatPercent(preview.get(member.id) ?? 0)}
             </span>
             <Input
-              aria-label={`Default weight for ${member.name}`}
+              aria-label={`Default weight for ${displayName(member, meId)}`}
               className="h-8 w-16 text-right"
               inputMode="numeric"
               onChange={(event) => {
@@ -681,7 +682,7 @@ export function GroupSettingsTab({ group, meId }: GroupSettingsTabProps) {
 
       <GroupDetailsCard group={group} />
       <SimplifyDebtsCard group={group} />
-      <DefaultSplitCard group={group} />
+      <DefaultSplitCard group={group} meId={meId} />
       <GroupMembersCard group={group} meId={meId} />
       <InviteCard group={group} />
       <DangerZoneCard group={group} />

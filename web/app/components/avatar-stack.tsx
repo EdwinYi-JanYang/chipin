@@ -20,6 +20,12 @@ const overflowSizeClassName: Record<PersonAvatarSize, string> = {
   sm: "size-6 text-[10px]",
 }
 
+const overlapClassName: Record<PersonAvatarSize, string> = {
+  lg: "-ml-2.5",
+  md: "-ml-2",
+  sm: "-ml-1.5",
+}
+
 export function AvatarStack({
   people,
   max = 4,
@@ -38,8 +44,8 @@ export function AvatarStack({
       {visible.map((person, index) => (
         <PersonAvatar
           className={cn(
-            "ring-2 ring-background",
-            index > 0 && "-ml-2 rounded-full"
+            "relative ring-2 ring-background",
+            index > 0 && overlapClassName[size]
           )}
           id={person.id}
           isPlaceholder={person.isPlaceholder}
@@ -51,7 +57,8 @@ export function AvatarStack({
       {overflowCount > 0 && (
         <span
           className={cn(
-            "-ml-2 inline-flex items-center justify-center rounded-full bg-secondary font-medium text-secondary-foreground ring-2 ring-background",
+            "relative inline-flex items-center justify-center rounded-full bg-secondary font-medium text-secondary-foreground text-xs ring-2 ring-background",
+            overlapClassName[size],
             overflowSizeClassName[size]
           )}
         >

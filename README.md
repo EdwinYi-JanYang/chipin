@@ -3,7 +3,7 @@
 ChipIn records who paid for shared costs and who owes whom, for friends, households and trips.
 It is self-hostable, and agents operate it through MCP as well as people through the web app.
 
-ChipIn is a rebuild of a shared-expense app: a Go API, a server-rendered React Router web app,
+ChipIn is a Go API, a server-rendered React Router web app,
 PostgreSQL, Redis, and an MCP server that exposes the same ledger to agents. Money is stored as
 integer minor units plus an ISO 4217 currency code, never as a float.
 

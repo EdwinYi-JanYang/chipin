@@ -4,6 +4,8 @@ import { useMemo, useState } from "react"
 import { PersonAvatar } from "~/components/person-avatar"
 import { Button } from "~/components/ui/button"
 import { Input } from "~/components/ui/input"
+import { displayName } from "~/lib/person-name"
+import { pluralize } from "~/lib/plural"
 import { cn } from "~/lib/utils"
 
 import type { EditorGroup, EditorPerson } from "./use-editor-data"
@@ -14,6 +16,7 @@ export type WithPickerProps = {
   adding: boolean
   error?: string | null
   groupId: string | null
+  meId: string
   onAddPerson: (name: string) => void
   onChange: (personIds: string[], groupId: string | null) => void
   onQueryChange: (query: string) => void
@@ -30,6 +33,7 @@ export function WithPicker({
   error,
   groupId,
   groups,
+  meId,
   onAddPerson,
   onChange,
   onQueryChange,
@@ -120,9 +124,9 @@ export function WithPicker({
               name={person.name}
               size="sm"
             />
-            {person.name}
+            {displayName(person, meId)}
             <button
-              aria-label={`Remove ${person.name}`}
+              aria-label={`Remove ${displayName(person, meId)}`}
               className="flex size-5 items-center justify-center rounded-full hover:bg-background/60"
               onClick={() =>
                 onChange(
@@ -175,7 +179,7 @@ export function WithPicker({
                   </span>
                   <span className="min-w-0 flex-1 truncate">{group.name}</span>
                   <span className="text-muted-foreground text-xs">
-                    {group.members.length} people
+                    {pluralize(group.members.length, "person", "people")}
                   </span>
                 </button>
               ))}
@@ -207,7 +211,7 @@ export function WithPicker({
                 size="md"
               />
               <span className="min-w-0 flex-1 truncate">
-                {person.name}
+                {displayName(person, meId)}
                 {person.email ? (
                   <span className="ml-2 text-muted-foreground text-xs">
                     {person.email}

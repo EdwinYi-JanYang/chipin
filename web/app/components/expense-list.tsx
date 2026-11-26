@@ -7,6 +7,7 @@ import { ExpenseRow } from "~/components/expense-row"
 import { Button } from "~/components/ui/button"
 import { Skeleton } from "~/components/ui/skeleton"
 import { useOptionalExpenseEditor } from "~/features/expense-editor/editor-context"
+import { useMe } from "~/features/shell/use-me"
 import { getGetV1ExpensesQueryKey, getV1Expenses } from "~/generated/api/client"
 import type {
   Expense,
@@ -71,6 +72,7 @@ export function ExpenseList({
   showGroup = false,
 }: ExpenseListProps) {
   const editor = useOptionalExpenseEditor()
+  const me = useMe()
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const query = useInfiniteQuery<
     ListExpensesResponseBody,
@@ -193,6 +195,7 @@ export function ExpenseList({
               <ExpenseRow
                 expense={expense}
                 key={expense.id}
+                meId={me.id}
                 showGroup={showGroup}
               />
             ))}

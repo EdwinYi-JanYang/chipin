@@ -32,6 +32,7 @@ import { CURRENCY_OPTIONS } from "~/lib/currencies"
 import { stopHotkeyPropagation } from "~/lib/hotkey-guard"
 import { formatMoney, fromMinor } from "~/lib/money"
 import { ApiError } from "~/lib/orval-fetch"
+import { displayName } from "~/lib/person-name"
 import { cn } from "~/lib/utils"
 import type { SettleUpOpenOptions } from "./settle-up-context"
 import { suggestionPhrase } from "./settle-up-suggestion"
@@ -47,13 +48,11 @@ const errorMessage = (error: unknown) =>
     ? error.message
     : "Something went wrong. Please try again."
 
-const personLabel = (person: Person | null | undefined) =>
-  person ? person.name : "someone"
-
 type PickerRowProps = {
   people: Person[]
   disabledId?: string
   label: string
+  meId: string
   onChange: (personId: string) => void
   value: string
 }
@@ -61,6 +60,7 @@ type PickerRowProps = {
 function PersonSelect({
   disabledId,
   label,
+  meId,
   onChange,
   people,
   value,
@@ -80,7 +80,7 @@ function PersonSelect({
           .filter((person) => person.id !== disabledId)
           .map((person) => (
             <option key={person.id} value={person.id}>
-              {person.name}
+              {displayName(person, meId)}
             </option>
           ))}
       </select>
@@ -257,10 +257,12 @@ export function SettleUpDialog({
             {contextGroup
               ? `Record a payment in ${contextGroup.name}.`
               : options.personId
-                ? `Record a payment with ${personLabel(
+                ? `Record a payment with ${displayName(
                     manualPeople.find(
                       (person) => person.id === options.personId
-                    )
+                    ),
+                    me?.id ?? "",
+                    "someone"
                   )}.`
                 : "Record a payment between you and anyone you share costs with."}
           </DialogDescription>
@@ -307,7 +309,9 @@ export function SettleUpDialog({
                       <span className="min-w-0 flex-1">
                         <span className="block">
                           {line.beforeName ? `${line.beforeName} ` : null}
-                          <span className="font-medium">{line.other.name}</span>
+                          <span className="font-medium">
+                            {displayName(line.other, me?.id ?? "")}
+                          </span>
                           {line.afterName ? ` ${line.afterName} ` : " "}
                           <Money
                             amountMinor={suggestion.amount_minor}
@@ -346,6 +350,7 @@ export function SettleUpDialog({
                 <PersonSelect
                   disabledId={toId}
                   label="From"
+                  meId={me?.id ?? ""}
                   onChange={setFromId}
                   people={
                     manual || editing
@@ -363,6 +368,7 @@ export function SettleUpDialog({
                 <PersonSelect
                   disabledId={fromId}
                   label="To"
+                  meId={me?.id ?? ""}
                   onChange={setToId}
                   people={
                     manual || editing

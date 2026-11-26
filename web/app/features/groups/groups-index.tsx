@@ -9,6 +9,7 @@ import { Button } from "~/components/ui/button"
 import { Skeleton } from "~/components/ui/skeleton"
 import type { ShellMe } from "~/features/shell/shell-data"
 import { useGetV1Balances, useGetV1Groups } from "~/generated/api/client"
+import { pluralize } from "~/lib/plural"
 
 import { CreateGroupDialog } from "./create-group-dialog"
 import { type CurrencyTotal, myGroupNet } from "./group-balance"
@@ -74,8 +75,7 @@ function GroupCard({
             {group.name}
           </p>
           <p className="text-muted-foreground text-xs">
-            {kind.label} · {members.length}{" "}
-            {members.length === 1 ? "person" : "people"}
+            {kind.label} · {pluralize(members.length, "person", "people")}
           </p>
         </div>
         <AvatarStack people={members} max={4} size="sm" />
