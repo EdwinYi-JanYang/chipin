@@ -1,0 +1,23 @@
+all: false
+dir: '{{.InterfaceDir}}'
+filename: mock.go
+force-file-write: true
+formatter: goimports
+generate: true
+include-auto-generated: false
+log-level: info
+pkgname: '{{.SrcPackageName}}'
+recursive: false
+require-template-schema-exists: true
+structname: '{{.InterfaceName}}Mock'
+template: testify
+template-schema: '{{.Template}}.schema.json'
+packages:
+  github.com/pl3lee/chipin/api/internal/api:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/shared:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/agent_auth:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/auth:
+    config: { all: true }

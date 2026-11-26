@@ -1,0 +1,39 @@
+# Pin the Compose project name: a directory named "api" would otherwise claim the
+# volumes of any other local stack started from an api/ directory.
+name: chipin-api
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: chipin-api-postgres
+    environment:
+      POSTGRES_DB: chipin
+      POSTGRES_USER: chipin
+      POSTGRES_PASSWORD: chipin
+    ports:
+      - "54329:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chipin -d chipin"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7
+    container_name: chipin-api-redis
+    ports:
+      - "63799:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  postgres-data:
+  redis-data:

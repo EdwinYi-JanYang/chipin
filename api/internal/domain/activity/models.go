@@ -1,0 +1,107 @@
+package activity
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Kind string
+
+const (
+	KindExpenseCreated     Kind = "expense_created"
+	KindExpenseUpdated     Kind = "expense_updated"
+	KindExpenseDeleted     Kind = "expense_deleted"
+	KindExpenseRestored    Kind = "expense_restored"
+	KindCommentAdded       Kind = "comment_added"
+	KindPaymentRecorded    Kind = "payment_recorded"
+	KindPaymentUpdated     Kind = "payment_updated"
+	KindGroupCreated       Kind = "group_created"
+	KindGroupUpdated       Kind = "group_updated"
+	KindMemberAdded        Kind = "member_added"
+	KindMemberRemoved      Kind = "member_removed"
+	KindMemberJoined       Kind = "member_joined"
+	KindPlaceholderClaimed Kind = "placeholder_claimed"
+	KindReminderSent       Kind = "reminder_sent"
+)
+
+// Payload is the typed event body stored in activities.payload as JSONB. Every
+// field is optional: each kind fills in the ones its readers need.
+type Payload struct {
+	ExpenseDescription string     `json:"expense_description,omitempty"`
+	TotalMinor         *int64     `json:"total_minor,omitempty"`
+	Currency           string     `json:"currency,omitempty"`
+	ChangedFields      []string   `json:"changed_fields,omitempty"`
+	CommentBody        string     `json:"comment_body,omitempty"`
+	SubjectPersonID    *uuid.UUID `json:"subject_person_id,omitempty"`
+	SubjectPersonName  string     `json:"subject_person_name,omitempty"`
+	GroupName          string     `json:"group_name,omitempty"`
+}
+
+type Activity struct {
+	ID          uuid.UUID
+	ActorUserID uuid.UUID
+	ViaAgent    bool
+	Kind        Kind
+	GroupID     uuid.UUID
+	ExpenseID   uuid.UUID
+	Payload     Payload
+	CreatedAt   time.Time
+}
+
+// NewActivity is what a feature repository records after a write. Recipients
+// are the people who see the activity in their feed; the actor is added as a
+// recipient with read_at set by the recorder.
+type NewActivity struct {
+	ID          uuid.UUID
+	ActorUserID uuid.UUID
+	ViaAgent    bool
+	Kind        Kind
+	GroupID     uuid.UUID
+	ExpenseID   uuid.UUID
+	Payload     Payload
+	Recipients  []uuid.UUID
+	CreatedAt   time.Time
+}
+
+// RecipientsWithActor returns the recipients with the actor included once, so
+// the actor always sees their own action in the feed (already read).
+func (a NewActivity) RecipientsWithActor() []uuid.UUID {
+	recipients := make([]uuid.UUID, 0, len(a.Recipients)+1)
+	seen := make(map[uuid.UUID]struct{}, len(a.Recipients)+1)
+
+	for _, recipientID := range append([]uuid.UUID{a.ActorUserID}, a.Recipients...) {
+		if recipientID == uuid.Nil {
+			continue
+		}
+		if _, exists := seen[recipientID]; exists {
+			continue
+		}
+		seen[recipientID] = struct{}{}
+		recipients = append(recipients, recipientID)
+	}
+
+	return recipients
+}
+
+func (k Kind) Valid() bool {
+	switch k {
+	case KindExpenseCreated,
+		KindExpenseUpdated,
+		KindExpenseDeleted,
+		KindExpenseRestored,
+		KindCommentAdded,
+		KindPaymentRecorded,
+		KindPaymentUpdated,
+		KindGroupCreated,
+		KindGroupUpdated,
+		KindMemberAdded,
+		KindMemberRemoved,
+		KindMemberJoined,
+		KindPlaceholderClaimed,
+		KindReminderSent:
+		return true
+	default:
+		return false
+	}
+}
