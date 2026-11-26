@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 )
 
 // GroupRepository is the group persistence this service needs.
@@ -33,12 +34,14 @@ type PersonRepository interface {
 	CreatePerson(ctx context.Context, person domainuser.User) (domainuser.User, error)
 }
 
-// BalanceChecker answers whether a group or one member is square. The balances
-// service implements it.
+// BalanceChecker answers whether a group or one member is square and explains
+// the amounts when removing a member is blocked. The balances service implements
+// it.
 type BalanceChecker interface {
 	IsGroupMemberSettled(ctx context.Context, groupID, personID uuid.UUID) (bool, error)
 	IsGroupSettled(ctx context.Context, groupID uuid.UUID) (bool, error)
 	IsFriendSettled(ctx context.Context, me, other uuid.UUID) (bool, error)
+	GetGroupBalances(ctx context.Context, input balanceservice.GroupBalancesInput) (balanceservice.GroupBalancesOutput, error)
 }
 
 // MemberSpec is one member of a new group: an existing person by id, or a new

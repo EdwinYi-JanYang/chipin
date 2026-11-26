@@ -14,6 +14,7 @@ import (
 	authapi "github.com/pl3lee/chipin/api/internal/api/auth"
 	balancesapi "github.com/pl3lee/chipin/api/internal/api/balances"
 	categoriesapi "github.com/pl3lee/chipin/api/internal/api/categories"
+	csvexchangeapi "github.com/pl3lee/chipin/api/internal/api/csvexchange"
 	expensesapi "github.com/pl3lee/chipin/api/internal/api/expenses"
 	friendsapi "github.com/pl3lee/chipin/api/internal/api/friends"
 	fxapi "github.com/pl3lee/chipin/api/internal/api/fx"
@@ -21,6 +22,7 @@ import (
 	healthapi "github.com/pl3lee/chipin/api/internal/api/health"
 	insightsapi "github.com/pl3lee/chipin/api/internal/api/insights"
 	invitesapi "github.com/pl3lee/chipin/api/internal/api/invites"
+	mcpapi "github.com/pl3lee/chipin/api/internal/api/mcp"
 	meapi "github.com/pl3lee/chipin/api/internal/api/me"
 	paymentsapi "github.com/pl3lee/chipin/api/internal/api/payments"
 	peopleapi "github.com/pl3lee/chipin/api/internal/api/people"
@@ -28,6 +30,7 @@ import (
 	remindersapi "github.com/pl3lee/chipin/api/internal/api/reminders"
 	sharedapi "github.com/pl3lee/chipin/api/internal/api/shared"
 	"github.com/pl3lee/chipin/api/internal/config"
+	mcpserver "github.com/pl3lee/chipin/api/internal/mcp"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
@@ -48,6 +51,7 @@ type Dependencies struct {
 	ExpenseService   expensesapi.ExpenseService
 	PaymentService   paymentsapi.PaymentService
 	RecurringService recurringapi.RecurringService
+	CSVService       csvexchangeapi.Service
 	LocalSession     LocalSessionCreator
 }
 
@@ -73,6 +77,7 @@ func RegisterRoutes(api huma.API, cfg config.Config, deps Dependencies) {
 	categoriesapi.RegisterRoutes(api, deps.AuthService)
 	fxapi.RegisterRoutes(api, deps.FXService, deps.AuthService)
 	insightsapi.RegisterRoutes(api, deps.InsightsService, deps.AuthService)
+	csvexchangeapi.RegisterRoutes(api, deps.CSVService, deps.AuthService)
 	sharedapi.ApplyOpenAPIExamples(api)
 }
 
@@ -103,6 +108,14 @@ func New(cfg config.Config, deps Dependencies) http.Handler {
 	humaAPI := humachi.New(router, apiConfig)
 	RegisterRoutes(humaAPI, cfg, deps)
 	agentauthapi.RegisterAgentRoutes(router, agentauthapi.NewAgentHandler(deps.AgentAuthService, cfg.PublicAppOrigin, agentauthapi.SupportedScopes))
+	mcpapi.RegisterRoutes(router, deps.AuthService, mcpserver.Services{
+		People:   deps.FriendsService,
+		Groups:   deps.GroupService,
+		Balances: deps.BalanceService,
+		Expenses: deps.ExpenseService,
+		Payments: deps.PaymentService,
+		Activity: deps.ActivityService,
+	})
 	return router
 }
 

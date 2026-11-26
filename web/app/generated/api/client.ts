@@ -46,6 +46,7 @@ import type {
   GetV1AuthGoogleCallbackParams,
   GetV1AuthGoogleStartParams,
   GetV1ExpensesParams,
+  GetV1ExportExpensesCsvParams,
   GetV1FxRatesParams,
   GetV1GroupsByGroupIdTotalsParams,
   GetV1GroupsParams,
@@ -57,6 +58,8 @@ import type {
   GroupMemberBody,
   GroupTotalsResponseBody,
   HealthzBody,
+  ImportPreviewBody,
+  ImportResponseBody,
   Input,
   InsightsResponseBody,
   ListAPIKeysResponseBody,
@@ -75,6 +78,8 @@ import type {
   MemberRequestBody,
   PaymentBody,
   Person,
+  PostV1GroupsByGroupIdImportBody,
+  PostV1GroupsByGroupIdImportPreviewBody,
   PreviewExpenseResponseBody,
   PreviewInviteResponseBody,
   PutV1ExpensesByExpenseIdReceiptBody,
@@ -3189,6 +3194,133 @@ export const usePostV1ExpensesByExpenseIdRestore = <TError = ErrorType<ErrorMode
     }
     
 /**
+ * @summary Get v1 export expenses csv
+ */
+export type getV1ExportExpensesCsvResponse200 = {
+  data: string
+  status: 200
+}
+
+export type getV1ExportExpensesCsvResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+    
+export type getV1ExportExpensesCsvResponseSuccess = (getV1ExportExpensesCsvResponse200) & {
+  headers: Headers;
+};
+export type getV1ExportExpensesCsvResponseError = (getV1ExportExpensesCsvResponseDefault) & {
+  headers: Headers;
+};
+
+export type getV1ExportExpensesCsvResponse = (getV1ExportExpensesCsvResponseSuccess | getV1ExportExpensesCsvResponseError)
+
+export const getGetV1ExportExpensesCsvUrl = (params?: GetV1ExportExpensesCsvParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/export/expenses.csv?${stringifiedParams}` : `/v1/export/expenses.csv`
+}
+
+export const getV1ExportExpensesCsv = async (params?: GetV1ExportExpensesCsvParams, options?: RequestInit): Promise<getV1ExportExpensesCsvResponse> => {
+  
+  return customFetch<getV1ExportExpensesCsvResponse>(getGetV1ExportExpensesCsvUrl(params),
+  {      
+    ...options,
+    method: 'GET'
+    
+    
+  }
+);}
+
+
+
+
+
+export const getGetV1ExportExpensesCsvQueryKey = (params?: GetV1ExportExpensesCsvParams,) => {
+    return [
+    `/v1/export/expenses.csv`, ...(params ? [params]: [])
+    ] as const;
+    }
+
+    
+export const getGetV1ExportExpensesCsvQueryOptions = <TData = Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError = ErrorType<ErrorModel>>(params?: GetV1ExportExpensesCsvParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetV1ExportExpensesCsvQueryKey(params);
+
+  
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getV1ExportExpensesCsv>>> = ({ signal }) => getV1ExportExpensesCsv(params, { signal, ...requestOptions });
+
+      
+
+      
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetV1ExportExpensesCsvQueryResult = NonNullable<Awaited<ReturnType<typeof getV1ExportExpensesCsv>>>
+export type GetV1ExportExpensesCsvQueryError = ErrorType<ErrorModel>
+
+
+export function useGetV1ExportExpensesCsv<TData = Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError = ErrorType<ErrorModel>>(
+ params: undefined |  GetV1ExportExpensesCsvParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getV1ExportExpensesCsv>>,
+          TError,
+          Awaited<ReturnType<typeof getV1ExportExpensesCsv>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetV1ExportExpensesCsv<TData = Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError = ErrorType<ErrorModel>>(
+ params?: GetV1ExportExpensesCsvParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getV1ExportExpensesCsv>>,
+          TError,
+          Awaited<ReturnType<typeof getV1ExportExpensesCsv>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetV1ExportExpensesCsv<TData = Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError = ErrorType<ErrorModel>>(
+ params?: GetV1ExportExpensesCsvParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get v1 export expenses csv
+ */
+
+export function useGetV1ExportExpensesCsv<TData = Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError = ErrorType<ErrorModel>>(
+ params?: GetV1ExportExpensesCsvParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getV1ExportExpensesCsv>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient 
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetV1ExportExpensesCsvQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  query.queryKey = queryOptions.queryKey ;
+
+  return query;
+}
+
+
+
+
+
+/**
  * @summary Get v1 friends
  */
 export type getV1FriendsResponse200 = {
@@ -4466,6 +4598,204 @@ export function useGetV1GroupsByGroupIdBalances<TData = Awaited<ReturnType<typeo
 
 
 
+/**
+ * @summary Post v1 groups by group ID import
+ */
+export type postV1GroupsByGroupIdImportResponse200 = {
+  data: ImportResponseBody
+  status: 200
+}
+
+export type postV1GroupsByGroupIdImportResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+    
+export type postV1GroupsByGroupIdImportResponseSuccess = (postV1GroupsByGroupIdImportResponse200) & {
+  headers: Headers;
+};
+export type postV1GroupsByGroupIdImportResponseError = (postV1GroupsByGroupIdImportResponseDefault) & {
+  headers: Headers;
+};
+
+export type postV1GroupsByGroupIdImportResponse = (postV1GroupsByGroupIdImportResponseSuccess | postV1GroupsByGroupIdImportResponseError)
+
+export const getPostV1GroupsByGroupIdImportUrl = (groupId: string,) => {
+
+
+  
+
+  return `/v1/groups/${groupId}/import`
+}
+
+export const postV1GroupsByGroupIdImport = async (groupId: string,
+    postV1GroupsByGroupIdImportBody: PostV1GroupsByGroupIdImportBody, options?: RequestInit): Promise<postV1GroupsByGroupIdImportResponse> => {
+    const formData = new FormData();
+if(postV1GroupsByGroupIdImportBody.file !== undefined) {
+ formData.append(`file`, postV1GroupsByGroupIdImportBody.file)
+ }
+if(postV1GroupsByGroupIdImportBody.mapping !== undefined) {
+ formData.append(`mapping`, postV1GroupsByGroupIdImportBody.mapping)
+ }
+
+  return customFetch<postV1GroupsByGroupIdImportResponse>(getPostV1GroupsByGroupIdImportUrl(groupId),
+  {      
+    ...options,
+    method: 'POST'
+    ,
+    body: 
+      formData,
+  }
+);}
+
+
+
+
+export const getPostV1GroupsByGroupIdImportMutationOptions = <TError = ErrorType<ErrorModel>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postV1GroupsByGroupIdImport>>, TError,{groupId: string;data: BodyType<PostV1GroupsByGroupIdImportBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof postV1GroupsByGroupIdImport>>, TError,{groupId: string;data: BodyType<PostV1GroupsByGroupIdImportBody>}, TContext> => {
+
+const mutationKey = ['postV1GroupsByGroupIdImport'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postV1GroupsByGroupIdImport>>, {groupId: string;data: BodyType<PostV1GroupsByGroupIdImportBody>}> = (props) => {
+          const {groupId,data} = props ?? {};
+
+          return  postV1GroupsByGroupIdImport(groupId,data,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostV1GroupsByGroupIdImportMutationResult = NonNullable<Awaited<ReturnType<typeof postV1GroupsByGroupIdImport>>>
+    export type PostV1GroupsByGroupIdImportMutationBody = BodyType<PostV1GroupsByGroupIdImportBody>
+    export type PostV1GroupsByGroupIdImportMutationError = ErrorType<ErrorModel>
+
+    /**
+ * @summary Post v1 groups by group ID import
+ */
+export const usePostV1GroupsByGroupIdImport = <TError = ErrorType<ErrorModel>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postV1GroupsByGroupIdImport>>, TError,{groupId: string;data: BodyType<PostV1GroupsByGroupIdImportBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof postV1GroupsByGroupIdImport>>,
+        TError,
+        {groupId: string;data: BodyType<PostV1GroupsByGroupIdImportBody>},
+        TContext
+      > => {
+
+      const mutationOptions = getPostV1GroupsByGroupIdImportMutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    
+/**
+ * @summary Post v1 groups by group ID import preview
+ */
+export type postV1GroupsByGroupIdImportPreviewResponse200 = {
+  data: ImportPreviewBody
+  status: 200
+}
+
+export type postV1GroupsByGroupIdImportPreviewResponseDefault = {
+  data: ErrorModel
+  status: Exclude<HTTPStatusCodes, 200>
+}
+    
+export type postV1GroupsByGroupIdImportPreviewResponseSuccess = (postV1GroupsByGroupIdImportPreviewResponse200) & {
+  headers: Headers;
+};
+export type postV1GroupsByGroupIdImportPreviewResponseError = (postV1GroupsByGroupIdImportPreviewResponseDefault) & {
+  headers: Headers;
+};
+
+export type postV1GroupsByGroupIdImportPreviewResponse = (postV1GroupsByGroupIdImportPreviewResponseSuccess | postV1GroupsByGroupIdImportPreviewResponseError)
+
+export const getPostV1GroupsByGroupIdImportPreviewUrl = (groupId: string,) => {
+
+
+  
+
+  return `/v1/groups/${groupId}/import/preview`
+}
+
+export const postV1GroupsByGroupIdImportPreview = async (groupId: string,
+    postV1GroupsByGroupIdImportPreviewBody: PostV1GroupsByGroupIdImportPreviewBody, options?: RequestInit): Promise<postV1GroupsByGroupIdImportPreviewResponse> => {
+    const formData = new FormData();
+if(postV1GroupsByGroupIdImportPreviewBody.file !== undefined) {
+ formData.append(`file`, postV1GroupsByGroupIdImportPreviewBody.file)
+ }
+if(postV1GroupsByGroupIdImportPreviewBody.mapping !== undefined) {
+ formData.append(`mapping`, postV1GroupsByGroupIdImportPreviewBody.mapping)
+ }
+
+  return customFetch<postV1GroupsByGroupIdImportPreviewResponse>(getPostV1GroupsByGroupIdImportPreviewUrl(groupId),
+  {      
+    ...options,
+    method: 'POST'
+    ,
+    body: 
+      formData,
+  }
+);}
+
+
+
+
+export const getPostV1GroupsByGroupIdImportPreviewMutationOptions = <TError = ErrorType<ErrorModel>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postV1GroupsByGroupIdImportPreview>>, TError,{groupId: string;data: BodyType<PostV1GroupsByGroupIdImportPreviewBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof postV1GroupsByGroupIdImportPreview>>, TError,{groupId: string;data: BodyType<PostV1GroupsByGroupIdImportPreviewBody>}, TContext> => {
+
+const mutationKey = ['postV1GroupsByGroupIdImportPreview'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+      
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof postV1GroupsByGroupIdImportPreview>>, {groupId: string;data: BodyType<PostV1GroupsByGroupIdImportPreviewBody>}> = (props) => {
+          const {groupId,data} = props ?? {};
+
+          return  postV1GroupsByGroupIdImportPreview(groupId,data,requestOptions)
+        }
+
+        
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PostV1GroupsByGroupIdImportPreviewMutationResult = NonNullable<Awaited<ReturnType<typeof postV1GroupsByGroupIdImportPreview>>>
+    export type PostV1GroupsByGroupIdImportPreviewMutationBody = BodyType<PostV1GroupsByGroupIdImportPreviewBody>
+    export type PostV1GroupsByGroupIdImportPreviewMutationError = ErrorType<ErrorModel>
+
+    /**
+ * @summary Post v1 groups by group ID import preview
+ */
+export const usePostV1GroupsByGroupIdImportPreview = <TError = ErrorType<ErrorModel>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof postV1GroupsByGroupIdImportPreview>>, TError,{groupId: string;data: BodyType<PostV1GroupsByGroupIdImportPreviewBody>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof postV1GroupsByGroupIdImportPreview>>,
+        TError,
+        {groupId: string;data: BodyType<PostV1GroupsByGroupIdImportPreviewBody>},
+        TContext
+      > => {
+
+      const mutationOptions = getPostV1GroupsByGroupIdImportPreviewMutationOptions(options);
+
+      return useMutation(mutationOptions, queryClient);
+    }
+    
 /**
  * @summary Post v1 groups by group ID invite rotate
  */

@@ -8,8 +8,10 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/uuid"
 	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
+	"github.com/pl3lee/chipin/api/internal/domain/money"
 	domainperson "github.com/pl3lee/chipin/api/internal/domain/person"
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -241,14 +243,61 @@ func TestGroupServiceRemoveMember(t *testing.T) {
 		require.ErrorIs(t, service.RemoveMember(ctx, RemoveMemberInput{UserID: meID, GroupID: groupID, PersonID: friendID}), domaingroup.ErrMemberNotFound)
 	})
 
-	t.Run("unsettled member cannot leave", func(t *testing.T) {
+	t.Run("unsettled member is named with the amount they owe", func(t *testing.T) {
 		t.Parallel()
 
 		service, groupRepo, _, balanceChecker := newTestService(t)
 		groupRepo.EXPECT().GetGroup(mock.Anything, groupID).Return(groupWithMembers(me(), friend()), nil)
 		balanceChecker.EXPECT().IsGroupMemberSettled(mock.Anything, groupID, friendID).Return(false, nil)
+		balanceChecker.EXPECT().GetGroupBalances(mock.Anything, balanceservice.GroupBalancesInput{GroupID: groupID, ViewerID: meID}).Return(balanceservice.GroupBalancesOutput{
+			Members: []balanceservice.MemberBalances{
+				{Person: me(), Balances: []money.Money{{Currency: "USD", AmountMinor: 333}}},
+				{Person: friend(), Balances: []money.Money{{Currency: "EUR", AmountMinor: -100}, {Currency: "USD", AmountMinor: -333}}},
+			},
+		}, nil)
 
-		require.ErrorIs(t, service.RemoveMember(ctx, RemoveMemberInput{UserID: meID, GroupID: groupID, PersonID: friendID}), domaingroup.ErrBalanceNotSettled)
+		err := service.RemoveMember(ctx, RemoveMemberInput{UserID: meID, GroupID: groupID, PersonID: friendID})
+		require.ErrorIs(t, err, domaingroup.ErrBalanceNotSettled)
+		var balanceErr *BalanceNotSettledError
+		require.ErrorAs(t, err, &balanceErr)
+		require.Equal(t, "Sam Chen still has a balance in this group (owes USD 3.33). Settle up before removing them.", balanceErr.Detail)
+	})
+
+	t.Run("unsettled member who is owed is named with the amount", func(t *testing.T) {
+		t.Parallel()
+
+		service, groupRepo, _, balanceChecker := newTestService(t)
+		groupRepo.EXPECT().GetGroup(mock.Anything, groupID).Return(groupWithMembers(me(), friend()), nil)
+		balanceChecker.EXPECT().IsGroupMemberSettled(mock.Anything, groupID, friendID).Return(false, nil)
+		balanceChecker.EXPECT().GetGroupBalances(mock.Anything, balanceservice.GroupBalancesInput{GroupID: groupID, ViewerID: meID}).Return(balanceservice.GroupBalancesOutput{
+			Members: []balanceservice.MemberBalances{
+				{Person: friend(), Balances: []money.Money{{Currency: "USD", AmountMinor: 1250}}},
+			},
+		}, nil)
+
+		err := service.RemoveMember(ctx, RemoveMemberInput{UserID: meID, GroupID: groupID, PersonID: friendID})
+		var balanceErr *BalanceNotSettledError
+		require.ErrorAs(t, err, &balanceErr)
+		require.Equal(t, "Sam Chen still has a balance in this group (is owed USD 12.50). Settle up before removing them.", balanceErr.Detail)
+	})
+
+	t.Run("leaving member sees their own balance", func(t *testing.T) {
+		t.Parallel()
+
+		service, groupRepo, _, balanceChecker := newTestService(t)
+		groupRepo.EXPECT().GetGroup(mock.Anything, groupID).Return(groupWithMembers(me(), friend()), nil)
+		balanceChecker.EXPECT().IsGroupMemberSettled(mock.Anything, groupID, meID).Return(false, nil)
+		balanceChecker.EXPECT().GetGroupBalances(mock.Anything, balanceservice.GroupBalancesInput{GroupID: groupID, ViewerID: meID}).Return(balanceservice.GroupBalancesOutput{
+			Members: []balanceservice.MemberBalances{
+				{Person: me(), Balances: []money.Money{{Currency: "USD", AmountMinor: -500}}},
+			},
+		}, nil)
+
+		err := service.RemoveMember(ctx, RemoveMemberInput{UserID: meID, GroupID: groupID, PersonID: meID})
+		require.ErrorIs(t, err, domaingroup.ErrBalanceNotSettled)
+		var balanceErr *BalanceNotSettledError
+		require.ErrorAs(t, err, &balanceErr)
+		require.Equal(t, "You still have a balance in this group (you owe USD 5.00). Settle up before leaving.", balanceErr.Detail)
 	})
 
 	t.Run("settled member is removed with their name", func(t *testing.T) {

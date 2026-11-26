@@ -150,7 +150,11 @@ func (h Handler) removeFriend(ctx context.Context, input *RemoveFriendInput) (*R
 }
 
 func mapError(ctx context.Context, err error) error {
+	var balanceErr *peopleservice.BalanceNotSettledError
+
 	switch {
+	case errors.As(err, &balanceErr):
+		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "balance_not_settled: "+balanceErr.Detail)
 	case errors.Is(err, domainperson.ErrBalanceNotSettled):
 		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "balance_not_settled: your balance with this person must be zero in every currency")
 	case errors.Is(err, domainperson.ErrCannotFriendSelf):

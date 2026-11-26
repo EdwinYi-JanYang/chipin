@@ -10,6 +10,7 @@ import (
 	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
 	domainperson "github.com/pl3lee/chipin/api/internal/domain/person"
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
 )
 
 // GroupMemberBody is a Person plus their default split weight.
@@ -74,7 +75,11 @@ func formatOptionalTimestamp(value *time.Time) *string {
 
 // MapError translates group and person domain errors into HTTP responses.
 func MapError(ctx context.Context, err error) error {
+	var balanceErr *groupservice.BalanceNotSettledError
+
 	switch {
+	case errors.As(err, &balanceErr):
+		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "balance_not_settled: "+balanceErr.Detail)
 	case errors.Is(err, domaingroup.ErrGroupNotFound),
 		errors.Is(err, domaingroup.ErrNotMember):
 		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "group not found")

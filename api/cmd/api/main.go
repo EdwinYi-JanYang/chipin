@@ -33,6 +33,7 @@ import (
 	agentauthservice "github.com/pl3lee/chipin/api/internal/service/agent_auth"
 	authservice "github.com/pl3lee/chipin/api/internal/service/auth"
 	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
+	csvexchangeservice "github.com/pl3lee/chipin/api/internal/service/csvexchange"
 	expenseservice "github.com/pl3lee/chipin/api/internal/service/expense"
 	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
 	insightsservice "github.com/pl3lee/chipin/api/internal/service/insights"
@@ -142,6 +143,7 @@ func run(ctx context.Context, cfg config.Config) error {
 	recurringRepository := recurringrepo.NewRecurringRepository(queries, transactor, expenseRepository)
 	expenseService := expenseservice.NewExpenseService(expenseRepository, recurringRepository, receiptstore.NewReceiptStore(cfg.UploadDir))
 	recurringService := recurringservice.NewRecurringService(recurringRepository)
+	exchangeService := csvexchangeservice.NewExchangeService(expenseRepository, groupService)
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	defer stopWorkers()
 	go recurringService.Run(workerCtx)
@@ -161,6 +163,7 @@ func run(ctx context.Context, cfg config.Config) error {
 		ExpenseService:   expenseService,
 		PaymentService:   expenseService,
 		RecurringService: recurringService,
+		CSVService:       exchangeService,
 		LocalSession:     localSession,
 	})
 	slog.Info("api listening", "addr", cfg.AppAddr)

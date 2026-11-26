@@ -104,7 +104,28 @@ func TestFriendsRoutes_Remove(t *testing.T) {
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 	})
 
-	t.Run("unsettled balance is a conflict", func(t *testing.T) {
+	t.Run("unsettled balance names the friend and amount", func(t *testing.T) {
+		t.Parallel()
+
+		service := friendsapi.NewServiceMock(t)
+		service.EXPECT().RemoveFriend(mock.Anything, mock.Anything).Return(&peopleservice.BalanceNotSettledError{
+			Detail: "Sam Chen still has a balance with you (owes you USD 3.33). Settle up before removing them.",
+		})
+
+		handler := newHandler(t, service, newAuth(t))
+
+		var body sharedapi.ErrorModel
+		resp := apitest.DoJSON(t, handler, http.MethodDelete, "/v1/friends/"+friendID.String(), nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+		require.Equal(t, http.StatusConflict, resp.StatusCode)
+		require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+			Status: http.StatusConflict,
+			Title:  "Conflict",
+			Detail: "balance_not_settled: Sam Chen still has a balance with you (owes you USD 3.33). Settle up before removing them.",
+			Key:    sharedapi.ErrorKeyInvalidRequest,
+		}, body))
+	})
+
+	t.Run("unsettled balance without detail keeps the default wording", func(t *testing.T) {
 		t.Parallel()
 
 		service := friendsapi.NewServiceMock(t)

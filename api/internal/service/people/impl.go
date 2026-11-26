@@ -155,7 +155,12 @@ func (s *PeopleServiceImpl) RemoveFriend(ctx context.Context, input RemoveFriend
 		return fmt.Errorf("check friend balance: %w", err)
 	}
 	if !settled {
-		return domainperson.ErrBalanceNotSettled
+		detail, detailErr := s.friendBalanceDetail(ctx, input.UserID, person)
+		if detailErr != nil {
+			return fmt.Errorf("remove friend: %w", detailErr)
+		}
+
+		return &BalanceNotSettledError{Detail: detail}
 	}
 
 	if err := s.personRepository.DeleteFriend(ctx, input.UserID, person.ID); err != nil {

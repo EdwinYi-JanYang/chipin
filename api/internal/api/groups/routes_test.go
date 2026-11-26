@@ -166,6 +166,27 @@ func TestGroupsRoutes_DeleteUnsettled(t *testing.T) {
 	}, body))
 }
 
+func TestGroupsRoutes_DeleteUnsettledMember(t *testing.T) {
+	t.Parallel()
+
+	service := groupsapi.NewServiceMock(t)
+	service.EXPECT().RemoveMember(mock.Anything, groupservice.RemoveMemberInput{UserID: meID, GroupID: groupID, PersonID: friendID}).Return(&groupservice.BalanceNotSettledError{
+		Detail: "Grandma still has a balance in this group (owes USD 3.33). Settle up before removing them.",
+	})
+
+	handler := newHandler(t, service, newAuth(t))
+
+	var body sharedapi.ErrorModel
+	resp := apitest.DoJSON(t, handler, http.MethodDelete, "/v1/groups/"+groupID.String()+"/members/"+friendID.String(), nil, &body, apitest.WithHeader("Authorization", "Bearer unit-token"))
+	require.Equal(t, http.StatusConflict, resp.StatusCode)
+	require.Empty(t, cmp.Diff(sharedapi.ErrorModel{
+		Status: http.StatusConflict,
+		Title:  "Conflict",
+		Detail: "balance_not_settled: Grandma still has a balance in this group (owes USD 3.33). Settle up before removing them.",
+		Key:    sharedapi.ErrorKeyInvalidRequest,
+	}, body))
+}
+
 func TestGroupsRoutes_RotateInvite(t *testing.T) {
 	t.Parallel()
 

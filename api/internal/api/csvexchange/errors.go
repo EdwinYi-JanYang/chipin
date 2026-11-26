@@ -1,0 +1,45 @@
+package csvexchange
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	sharedapi "github.com/pl3lee/chipin/api/internal/api/shared"
+	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
+	"github.com/pl3lee/chipin/api/internal/domain/splitwisecsv"
+	csvexchangeservice "github.com/pl3lee/chipin/api/internal/service/csvexchange"
+)
+
+func exchangeError(ctx context.Context, err error) error {
+	switch {
+	case errors.Is(err, domaingroup.ErrGroupNotFound):
+		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "group not found")
+	case errors.Is(err, csvexchangeservice.ErrInvalidRow),
+		errors.Is(err, splitwisecsv.ErrInvalidRow),
+		errors.Is(err, splitwisecsv.ErrInvalidHeader),
+		errors.Is(err, csvexchangeservice.ErrInvalidMapping),
+		errors.Is(err, csvexchangeservice.ErrPersonNotMember),
+		errors.Is(err, csvexchangeservice.ErrNothingToExport):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, detailOf(err))
+	default:
+		return sharedapi.InternalError(ctx, err)
+	}
+}
+
+// detailOf drops the sentinel that marks a rule error, in front or behind the
+// sentence that names the rule, so the 422 detail reads like a sentence.
+func detailOf(err error) string {
+	detail := err.Error()
+	for _, sentinel := range []error{
+		csvexchangeservice.ErrInvalidMapping,
+		csvexchangeservice.ErrPersonNotMember,
+		splitwisecsv.ErrInvalidHeader,
+		splitwisecsv.ErrInvalidRow,
+	} {
+		detail = strings.TrimPrefix(detail, sentinel.Error()+": ")
+		detail = strings.TrimSuffix(detail, ": "+sentinel.Error())
+	}
+
+	return detail
+}

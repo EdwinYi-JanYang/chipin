@@ -1,0 +1,112 @@
+package mcp
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	domainactivity "github.com/pl3lee/chipin/api/internal/domain/activity"
+	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
+)
+
+// DefaultListLimit is how many rows a list tool returns when limit is omitted.
+const DefaultListLimit = 25
+
+// MaxListLimit is the largest page a list tool returns.
+const MaxListLimit = 100
+
+type expenseCursorBody struct {
+	Date      string `json:"date"`
+	CreatedAt string `json:"created_at"`
+	ID        string `json:"id"`
+}
+
+type activityCursorBody struct {
+	CreatedAt string `json:"created_at"`
+	ID        string `json:"id"`
+}
+
+func encodeExpenseCursor(cursor domainexpense.Cursor) (string, error) {
+	data, err := json.Marshal(expenseCursorBody{
+		Date:      cursor.Date.Format(time.DateOnly),
+		CreatedAt: cursor.CreatedAt.UTC().Format(time.RFC3339Nano),
+		ID:        cursor.ID.String(),
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode cursor: %w", err)
+	}
+
+	return base64.RawURLEncoding.EncodeToString(data), nil
+}
+
+func decodeExpenseCursor(raw string) (*domainexpense.Cursor, error) {
+	data, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_expenses result")
+	}
+	var body expenseCursorBody
+	if err := json.Unmarshal(data, &body); err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_expenses result")
+	}
+	date, err := time.Parse(time.DateOnly, body.Date)
+	if err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_expenses result")
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, body.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_expenses result")
+	}
+	id, err := uuid.Parse(body.ID)
+	if err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_expenses result")
+	}
+
+	return &domainexpense.Cursor{Date: date, CreatedAt: createdAt, ID: id}, nil
+}
+
+func encodeActivityCursor(cursor domainactivity.Cursor) (string, error) {
+	data, err := json.Marshal(activityCursorBody{
+		CreatedAt: cursor.CreatedAt.UTC().Format(time.RFC3339Nano),
+		ID:        cursor.ID.String(),
+	})
+	if err != nil {
+		return "", fmt.Errorf("encode cursor: %w", err)
+	}
+
+	return base64.RawURLEncoding.EncodeToString(data), nil
+}
+
+func decodeActivityCursor(raw string) (*domainactivity.Cursor, error) {
+	data, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_activity result")
+	}
+	var body activityCursorBody
+	if err := json.Unmarshal(data, &body); err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_activity result")
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, body.CreatedAt)
+	if err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_activity result")
+	}
+	id, err := uuid.Parse(body.ID)
+	if err != nil {
+		return nil, fmt.Errorf("cursor is invalid: it is the next_cursor of a previous list_activity result")
+	}
+
+	return &domainactivity.Cursor{CreatedAt: createdAt, ID: id}, nil
+}
+
+// listLimit normalizes a requested page size.
+func listLimit(requested int) (int, error) {
+	switch {
+	case requested == 0:
+		return DefaultListLimit, nil
+	case requested < 1 || requested > MaxListLimit:
+		return 0, fmt.Errorf("limit must be between 1 and %d", MaxListLimit)
+	default:
+		return requested, nil
+	}
+}

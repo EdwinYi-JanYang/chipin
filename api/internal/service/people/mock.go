@@ -11,6 +11,7 @@ import (
 	"github.com/pl3lee/chipin/api/internal/domain/activity"
 	"github.com/pl3lee/chipin/api/internal/domain/group"
 	"github.com/pl3lee/chipin/api/internal/domain/user"
+	"github.com/pl3lee/chipin/api/internal/service/balance"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -964,6 +965,72 @@ type BalanceCheckerMock_Expecter struct {
 
 func (_m *BalanceCheckerMock) EXPECT() *BalanceCheckerMock_Expecter {
 	return &BalanceCheckerMock_Expecter{mock: &_m.Mock}
+}
+
+// GetFriendBalance provides a mock function for the type BalanceCheckerMock
+func (_mock *BalanceCheckerMock) GetFriendBalance(ctx context.Context, input balance.FriendBalanceInput) (balance.FriendBalanceOutput, error) {
+	ret := _mock.Called(ctx, input)
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetFriendBalance")
+	}
+
+	var r0 balance.FriendBalanceOutput
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, balance.FriendBalanceInput) (balance.FriendBalanceOutput, error)); ok {
+		return returnFunc(ctx, input)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, balance.FriendBalanceInput) balance.FriendBalanceOutput); ok {
+		r0 = returnFunc(ctx, input)
+	} else {
+		r0 = ret.Get(0).(balance.FriendBalanceOutput)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, balance.FriendBalanceInput) error); ok {
+		r1 = returnFunc(ctx, input)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// BalanceCheckerMock_GetFriendBalance_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetFriendBalance'
+type BalanceCheckerMock_GetFriendBalance_Call struct {
+	*mock.Call
+}
+
+// GetFriendBalance is a helper method to define mock.On call
+//   - ctx context.Context
+//   - input balance.FriendBalanceInput
+func (_e *BalanceCheckerMock_Expecter) GetFriendBalance(ctx any, input any) *BalanceCheckerMock_GetFriendBalance_Call {
+	return &BalanceCheckerMock_GetFriendBalance_Call{Call: _e.mock.On("GetFriendBalance", ctx, input)}
+}
+
+func (_c *BalanceCheckerMock_GetFriendBalance_Call) Run(run func(ctx context.Context, input balance.FriendBalanceInput)) *BalanceCheckerMock_GetFriendBalance_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 balance.FriendBalanceInput
+		if args[1] != nil {
+			arg1 = args[1].(balance.FriendBalanceInput)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *BalanceCheckerMock_GetFriendBalance_Call) Return(friendBalanceOutput balance.FriendBalanceOutput, err error) *BalanceCheckerMock_GetFriendBalance_Call {
+	_c.Call.Return(friendBalanceOutput, err)
+	return _c
+}
+
+func (_c *BalanceCheckerMock_GetFriendBalance_Call) RunAndReturn(run func(ctx context.Context, input balance.FriendBalanceInput) (balance.FriendBalanceOutput, error)) *BalanceCheckerMock_GetFriendBalance_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // IsFriendSettled provides a mock function for the type BalanceCheckerMock

@@ -59,3 +59,9 @@ packages:
     config: { all: true }
   github.com/pl3lee/chipin/api/internal/service/insights:
     config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/csvexchange:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/csvexchange:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/mcp:
+    config: { all: true }

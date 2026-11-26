@@ -9,8 +9,10 @@ import (
 	"github.com/google/uuid"
 	domainactivity "github.com/pl3lee/chipin/api/internal/domain/activity"
 	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
+	"github.com/pl3lee/chipin/api/internal/domain/money"
 	domainperson "github.com/pl3lee/chipin/api/internal/domain/person"
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
@@ -248,15 +250,42 @@ func TestPeopleServiceRemoveFriend(t *testing.T) {
 
 	person := domainuser.User{ID: otherID, Name: "Sam"}
 
-	t.Run("unsettled balance blocks removal", func(t *testing.T) {
+	t.Run("unsettled friend who owes me is named with the amount", func(t *testing.T) {
 		t.Parallel()
 
 		service, personRepo, _, _, balanceChecker := newTestService(t)
 		personRepo.EXPECT().GetPerson(mock.Anything, otherID).Return(person, nil)
 		personRepo.EXPECT().IsFriend(mock.Anything, meID, otherID).Return(true, nil)
 		balanceChecker.EXPECT().IsFriendSettled(mock.Anything, meID, otherID).Return(false, nil)
+		balanceChecker.EXPECT().GetFriendBalance(mock.Anything, balanceservice.FriendBalanceInput{Me: meID, Other: otherID}).Return(balanceservice.FriendBalanceOutput{
+			Person:   person,
+			Balances: []money.Money{{Currency: "USD", AmountMinor: 333}},
+		}, nil)
 
-		require.ErrorIs(t, service.RemoveFriend(ctx, RemoveFriendInput{UserID: meID, PersonID: otherID}), domainperson.ErrBalanceNotSettled)
+		err := service.RemoveFriend(ctx, RemoveFriendInput{UserID: meID, PersonID: otherID})
+		require.ErrorIs(t, err, domainperson.ErrBalanceNotSettled)
+		var balanceErr *BalanceNotSettledError
+		require.ErrorAs(t, err, &balanceErr)
+		require.Equal(t, "Sam still has a balance with you (owes you USD 3.33). Settle up before removing them.", balanceErr.Detail)
+	})
+
+	t.Run("unsettled friend I owe is named with the amount", func(t *testing.T) {
+		t.Parallel()
+
+		service, personRepo, _, _, balanceChecker := newTestService(t)
+		personRepo.EXPECT().GetPerson(mock.Anything, otherID).Return(person, nil)
+		personRepo.EXPECT().IsFriend(mock.Anything, meID, otherID).Return(true, nil)
+		balanceChecker.EXPECT().IsFriendSettled(mock.Anything, meID, otherID).Return(false, nil)
+		balanceChecker.EXPECT().GetFriendBalance(mock.Anything, balanceservice.FriendBalanceInput{Me: meID, Other: otherID}).Return(balanceservice.FriendBalanceOutput{
+			Person:   person,
+			Balances: []money.Money{{Currency: "EUR", AmountMinor: -1250}},
+		}, nil)
+
+		err := service.RemoveFriend(ctx, RemoveFriendInput{UserID: meID, PersonID: otherID})
+		require.ErrorIs(t, err, domainperson.ErrBalanceNotSettled)
+		var balanceErr *BalanceNotSettledError
+		require.ErrorAs(t, err, &balanceErr)
+		require.Equal(t, "Sam still has a balance with you (you owe them EUR 12.50). Settle up before removing them.", balanceErr.Detail)
 	})
 
 	t.Run("settled friend is removed", func(t *testing.T) {

@@ -303,7 +303,12 @@ func (s *GroupServiceImpl) RemoveMember(ctx context.Context, input RemoveMemberI
 		return fmt.Errorf("check member balance: %w", err)
 	}
 	if !settled {
-		return domaingroup.ErrBalanceNotSettled
+		detail, detailErr := s.memberBalanceDetail(ctx, current.ID, input.UserID, member.User.ID, member.User.Name)
+		if detailErr != nil {
+			return fmt.Errorf("remove group member: %w", detailErr)
+		}
+
+		return &BalanceNotSettledError{Detail: detail}
 	}
 
 	if _, removeErr := s.groupRepository.RemoveMember(ctx, domaingroup.MemberRemove{

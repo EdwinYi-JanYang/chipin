@@ -16,7 +16,7 @@ TEST_POSTGRES_DATABASE ?= chipin
 TEST_POSTGRES_OPTIONS ?= sslmode=disable
 TEST_DOCKER_POSTGRES_CONTAINER ?= chipin-api-test-postgres
 
-.PHONY: tools up down dev run build fmt lint ensure-golangci-lint generate sqlc mocks openapi migrate-up migrate-down test test-unit test-integration test-integration-db-up test-integration-db-down
+.PHONY: tools up down dev run seed build fmt lint ensure-golangci-lint generate sqlc mocks openapi migrate-up migrate-down test test-unit test-integration test-integration-db-up test-integration-db-down
 
 tools:
 	$(GO) install tool
@@ -32,6 +32,9 @@ dev:
 
 run:
 	$(GO) run $(APP_PKG)
+
+seed:
+	LOCAL_AUTH_BYPASS=1 $(GO) run ./cmd/seed
 
 build:
 	mkdir -p $(BIN_DIR)
