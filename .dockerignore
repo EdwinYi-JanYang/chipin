@@ -1,0 +1,25 @@
+# VCS
+.git
+.gitignore
+
+# Dependencies
+node_modules
+**/node_modules
+
+# Build output
+web/build
+web/.react-router
+api/bin
+**/dist
+**/*.tsbuildinfo
+
+# Local data and secrets
+**/data
+.env
+**/.env
+**/.env.*
+
+# Editor and OS noise
+.DS_Store
+.idea
+.vscode

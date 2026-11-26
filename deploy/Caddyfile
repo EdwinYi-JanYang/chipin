@@ -1,0 +1,34 @@
+:80 {
+	encode zstd gzip
+
+	# Caddy's reverse_proxy already sets X-Forwarded-For, X-Forwarded-Host and
+	# X-Forwarded-Proto; only the public Host has to be restored, so anything
+	# that builds a URL from the request agrees with PUBLIC_APP_ORIGIN.
+	@mcp path /mcp /mcp/*
+	handle @mcp {
+		reverse_proxy api:8080 {
+			header_up Host {host}
+			# MCP speaks Streamable HTTP over server-sent events, so never buffer.
+			flush_interval -1
+		}
+	}
+
+	# The Google OAuth client only allows the web app's
+	# /api/auth/google/callback redirect URI; the handler lives on the API
+	# under /v1.
+	@google_callback path /api/auth/google/callback
+	handle @google_callback {
+		rewrite * /v1/auth/google/callback
+		reverse_proxy api:8080 {
+			header_up Host {host}
+		}
+	}
+
+	# Everything else is the web app, which proxies /v1/*, /auth.md,
+	# /.well-known/*, /agent/*, /oauth2/*, docs and openapi to the API.
+	handle {
+		reverse_proxy web:3000 {
+			header_up Host {host}
+		}
+	}
+}
