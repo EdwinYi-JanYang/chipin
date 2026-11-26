@@ -77,11 +77,16 @@ func (r *ExpenseRepositoryImpl) CreateExpenses(ctx context.Context, inputs []dom
 }
 
 // UpdateExpense replaces the payers, shares and items of an existing expense and
-// records the update in the same transaction.
+// records the update in the same transaction. A changed template date or repeat
+// frequency moves the recurring schedule to the next occurrence with it.
 func (r *ExpenseRepositoryImpl) UpdateExpense(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
 	var updated domainexpense.Expense
 
 	txErr := r.transactor.InTx(ctx, r.queries, func(queries *sqlc.Queries) error {
+		previousDate, dateErr := previousExpenseDate(ctx, queries, input.ID)
+		if dateErr != nil {
+			return dateErr
+		}
 		_, err := queries.UpdateExpense(ctx, sqlc.UpdateExpenseParams{
 			GroupID:         pgtypeUUID(input.GroupID),
 			Description:     input.Description,
@@ -103,6 +108,9 @@ func (r *ExpenseRepositoryImpl) UpdateExpense(ctx context.Context, input domaine
 			return err
 		}
 		if err := replaceExpenseRows(ctx, queries, input); err != nil {
+			return err
+		}
+		if err := rescheduleTemplate(ctx, queries, input, previousDate); err != nil {
 			return err
 		}
 		if err := r.record(ctx, queries, record); err != nil {
@@ -461,6 +469,46 @@ func (r *ExpenseRepositoryImpl) CreateInstanceTx(ctx context.Context, queries *s
 	}
 
 	return created[0], nil
+}
+
+// previousExpenseDate reads the stored date before an edit so the schedule only
+// moves when the template's date really changed. A missing row leaves it zero
+// and the update reports the not-found error.
+func previousExpenseDate(ctx context.Context, queries *sqlc.Queries, expenseID uuid.UUID) (time.Time, error) {
+	row, err := queries.GetExpenseRow(ctx, pgtypeUUID(expenseID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("get expense date: %w", err)
+	}
+
+	return row.ExpenseDate, nil
+}
+
+func rescheduleTemplate(ctx context.Context, queries *sqlc.Queries, input domainexpense.Expense, previousDate time.Time) error {
+	if !input.Repeat.Active() {
+		return nil
+	}
+	schedule, err := queries.GetActiveRecurringScheduleByTemplate(ctx, pgtypeUUID(input.ID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("get recurring schedule: %w", err)
+	}
+	if schedule.Frequency == string(input.Repeat) && previousDate.Equal(input.Date) {
+		return nil
+	}
+	if _, err := queries.UpdateRecurringSchedule(ctx, sqlc.UpdateRecurringScheduleParams{
+		ID:        schedule.ID,
+		Frequency: string(input.Repeat),
+		NextDate:  input.Repeat.Next(input.Date),
+	}); err != nil {
+		return fmt.Errorf("reschedule recurring template: %w", err)
+	}
+
+	return nil
 }
 
 func (r *ExpenseRepositoryImpl) record(ctx context.Context, queries *sqlc.Queries, record domainactivity.NewActivity) error {

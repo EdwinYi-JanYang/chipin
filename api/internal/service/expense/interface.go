@@ -29,7 +29,6 @@ type ExpenseRepository interface {
 type ScheduleRepository interface {
 	CreateSchedule(ctx context.Context, input domainexpense.ScheduleInput) (domainexpense.Schedule, error)
 	GetActiveScheduleByTemplate(ctx context.Context, templateExpenseID uuid.UUID) (domainexpense.Schedule, error)
-	UpdateScheduleFrequency(ctx context.Context, input domainexpense.ScheduleUpdate) (domainexpense.Schedule, error)
 	StopSchedule(ctx context.Context, input domainexpense.ScheduleStop) (domainexpense.Schedule, error)
 }
 

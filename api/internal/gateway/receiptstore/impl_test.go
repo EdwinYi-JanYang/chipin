@@ -3,10 +3,10 @@ package receiptstore_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -54,7 +54,7 @@ func TestDetectContentType(t *testing.T) {
 	}
 }
 
-func TestSaveWritesAndReplacesFile(t *testing.T) {
+func TestSaveWritesEachUploadToItsOwnFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -64,22 +64,25 @@ func TestSaveWritesAndReplacesFile(t *testing.T) {
 
 	saved, err := store.Save(context.Background(), receiptstore.SaveInput{ExpenseID: expenseID, Data: png})
 	require.NoError(t, err)
-	require.Equal(t, expenseID.String()+".png", saved.Path)
 	require.Equal(t, "image/png", saved.ContentType)
+	require.True(t, strings.HasPrefix(saved.Path, expenseID.String()+"-"))
+	require.True(t, strings.HasSuffix(saved.Path, ".png"))
 
 	written, err := os.ReadFile(filepath.Join(dir, saved.Path))
 	require.NoError(t, err)
 	require.Equal(t, png, written)
 
 	pdf := []byte{0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x20, 0x72, 0x65, 0x63, 0x65, 0x69, 0x70, 0x74}
-	replaced, err := store.Save(context.Background(), receiptstore.SaveInput{ExpenseID: expenseID, PreviousPath: saved.Path, Data: pdf})
+	replacement, err := store.Save(context.Background(), receiptstore.SaveInput{ExpenseID: expenseID, Data: pdf})
 	require.NoError(t, err)
-	require.Equal(t, expenseID.String()+".pdf", replaced.Path)
+	require.NotEqual(t, saved.Path, replacement.Path)
+	require.True(t, strings.HasSuffix(replacement.Path, ".pdf"))
 
-	_, err = os.Stat(filepath.Join(dir, expenseID.String()+".png"))
-	require.True(t, errors.Is(err, os.ErrNotExist))
+	stillThere, err := os.ReadFile(filepath.Join(dir, saved.Path))
+	require.NoError(t, err)
+	require.Equal(t, png, stillThere)
 
-	reader, err := store.Open(context.Background(), replaced.Path)
+	reader, err := store.Open(context.Background(), replacement.Path)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, reader.Close()) }()
 	content, err := io.ReadAll(reader)

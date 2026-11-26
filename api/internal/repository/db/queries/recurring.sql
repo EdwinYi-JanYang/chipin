@@ -20,9 +20,11 @@ RETURNING *;
 SELECT * FROM recurring_schedules
 WHERE template_expense_id = $1 AND stopped_at IS NULL;
 
--- name: UpdateRecurringScheduleFrequency :one
+-- name: UpdateRecurringSchedule :one
+-- The template's date and repeat drive the schedule, so both move together.
 UPDATE recurring_schedules
-SET frequency = $2
+SET frequency = $2,
+    next_date = $3
 WHERE id = $1 AND stopped_at IS NULL
 RETURNING *;
 
@@ -40,6 +42,34 @@ WHERE stopped_at IS NULL AND next_date <= $1
 ORDER BY next_date, id
 FOR UPDATE SKIP LOCKED
 LIMIT 1;
+
+-- name: TemplateHasFormerMember :one
+-- The runner copies the template's payers and participants, so a person who has
+-- since left the group must stop the schedule instead of being charged again.
+SELECT EXISTS (
+    SELECT 1
+    FROM expenses e
+    WHERE e.id = sqlc.arg(template_expense_id)
+      AND e.group_id IS NOT NULL
+      AND (
+          EXISTS (
+              SELECT 1
+              FROM expense_payers p
+              LEFT JOIN group_members gm
+                  ON gm.group_id = e.group_id AND gm.user_id = p.user_id
+              WHERE p.expense_id = e.id
+                AND (gm.user_id IS NULL OR gm.removed_at IS NOT NULL)
+          )
+          OR EXISTS (
+              SELECT 1
+              FROM expense_shares s
+              LEFT JOIN group_members gm
+                  ON gm.group_id = e.group_id AND gm.user_id = s.user_id
+              WHERE s.expense_id = e.id
+                AND (gm.user_id IS NULL OR gm.removed_at IS NOT NULL)
+          )
+      )
+);
 
 -- name: AdvanceRecurringSchedule :exec
 UPDATE recurring_schedules

@@ -134,6 +134,41 @@ func TestUserRepositoryResolveGoogleAccountClaimsPlaceholder(t *testing.T) {
 	require.Equal(t, 1, countUsersBy(t, pool, "email", "grandma@example.com"))
 }
 
+func TestUserRepositoryResolveGoogleAccountDoesNotReuseAMembersEmail(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	now := time.Date(2026, 7, 19, 12, 30, 0, 0, time.UTC)
+	member, err := repository.ResolveGoogleAccount(t.Context(), domainuser.User{
+		ID:            uuid.MustParse("019f77a3-0004-7000-8000-000000000001"),
+		GoogleSubject: "google-first", Email: "shared@example.com", Name: "First Member",
+		CreatedAt: now, UpdatedAt: now,
+	})
+	require.NoError(t, err)
+
+	impostor, err := repository.ResolveGoogleAccount(t.Context(), domainuser.User{
+		ID:            uuid.MustParse("019f77a3-0004-7000-8000-000000000002"),
+		GoogleSubject: "google-second", Email: "Shared@Example.com", Name: "Second Member",
+		CreatedAt: now.Add(time.Hour), UpdatedAt: now.Add(time.Hour),
+	})
+	require.NoError(t, err)
+	require.NotEqual(t, member.ID, impostor.ID)
+	require.Empty(t, cmp.Diff(domainuser.User{
+		ID:              uuid.MustParse("019f77a3-0004-7000-8000-000000000002"),
+		GoogleSubject:   "google-second",
+		Email:           "",
+		Name:            "Second Member",
+		DefaultCurrency: domainuser.DefaultCurrency,
+		CreatedAt:       now.Add(time.Hour),
+		UpdatedAt:       now.Add(time.Hour),
+	}, impostor))
+
+	reread, err := repository.GetUserByID(t.Context(), domainuser.User{ID: member.ID})
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff(member, reread))
+	require.Equal(t, 1, countUsersBy(t, pool, "email", "shared@example.com"))
+}
+
 func TestUserRepositoryResolveGoogleAccountConcurrently(t *testing.T) {
 	t.Parallel()
 

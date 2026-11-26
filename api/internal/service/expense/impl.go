@@ -429,9 +429,8 @@ func (s *ExpenseServiceImpl) SetReceipt(ctx context.Context, input SetReceiptInp
 		return domainexpense.Expense{}, err
 	}
 	saved, err := s.receipts.Save(ctx, receiptstore.SaveInput{
-		ExpenseID:    existing.ID,
-		PreviousPath: existing.ReceiptPath,
-		Data:         input.Data,
+		ExpenseID: existing.ID,
+		Data:      input.Data,
 	})
 	if err != nil {
 		return domainexpense.Expense{}, receiptError(err)
@@ -446,6 +445,9 @@ func (s *ExpenseServiceImpl) SetReceipt(ctx context.Context, input SetReceiptInp
 	if updateErr != nil {
 		_ = s.receipts.Delete(ctx, saved.Path)
 		return domainexpense.Expense{}, fmt.Errorf("set expense receipt: %w", updateErr)
+	}
+	if existing.ReceiptPath != "" {
+		_ = s.receipts.Delete(ctx, existing.ReceiptPath)
 	}
 
 	return updated, nil
@@ -668,12 +670,6 @@ func (s *ExpenseServiceImpl) syncSchedule(ctx context.Context, actorID uuid.UUID
 	if !repeat.Active() {
 		if _, stopErr := s.schedules.StopSchedule(ctx, domainexpense.ScheduleStop{ID: schedule.ID, StoppedAt: now}); stopErr != nil {
 			return false, fmt.Errorf("stop recurring schedule: %w", stopErr)
-		}
-		return true, nil
-	}
-	if schedule.Frequency != repeat {
-		if _, updateErr := s.schedules.UpdateScheduleFrequency(ctx, domainexpense.ScheduleUpdate{ID: schedule.ID, Frequency: repeat}); updateErr != nil {
-			return false, fmt.Errorf("update recurring schedule: %w", updateErr)
 		}
 		return true, nil
 	}

@@ -98,7 +98,7 @@ func (s *googleSignIn) Complete(ctx context.Context, callback googleSignInCallba
 		slog.Warn("google sign-in identity exchange failed", "error", err)
 		return s.failureURL()
 	}
-	if strings.TrimSpace(identity.Subject) == "" || strings.TrimSpace(identity.Email) == "" {
+	if strings.TrimSpace(identity.Subject) == "" {
 		slog.Warn("google sign-in callback returned incomplete identity")
 		return s.failureURL()
 	}

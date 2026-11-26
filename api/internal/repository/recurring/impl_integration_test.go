@@ -196,6 +196,44 @@ func TestProcessNextDueCatchesUpMissedPeriods(t *testing.T) {
 	require.Equal(t, time.Date(2026, time.May, 28, 0, 0, 0, 0, time.UTC), nextDate)
 }
 
+func TestProcessNextDueStopsScheduleWhenATemplatePersonLeft(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	template := f.createTemplate(t)
+	schedule := f.schedule(t, template.ID, "monthly", time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC))
+
+	removed, err := f.queries.RemoveGroupMember(ctx, sqlc.RemoveGroupMemberParams{
+		RemovedAt: timestamp(f.now),
+		GroupID:   uuidValue(f.groupID),
+		UserID:    uuidValue(f.sam.ID),
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(1), removed)
+
+	claimed, err := f.repository.ProcessNextDue(ctx, time.Date(2026, time.December, 2, 9, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	var instances int
+	require.NoError(t, f.pool.QueryRow(ctx,
+		"SELECT count(*) FROM expenses WHERE recurring_schedule_id = $1", uuidValue(schedule.ID)).Scan(&instances))
+	require.Zero(t, instances)
+
+	var stoppedAt pgtype.Timestamptz
+	require.NoError(t, f.pool.QueryRow(ctx,
+		"SELECT stopped_at FROM recurring_schedules WHERE id = $1", uuidValue(schedule.ID)).Scan(&stoppedAt))
+	require.True(t, stoppedAt.Valid)
+
+	_, err = f.repository.GetActiveScheduleByTemplate(ctx, template.ID)
+	require.ErrorIs(t, err, domainexpense.ErrScheduleNotFound)
+
+	claimed, err = f.repository.ProcessNextDue(ctx, time.Date(2026, time.January, 2, 9, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.False(t, claimed)
+}
+
 func TestListSchedulesForActor(t *testing.T) {
 	t.Parallel()
 
