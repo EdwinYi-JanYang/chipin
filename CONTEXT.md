@@ -1,0 +1,67 @@
+# ChipIn
+
+ChipIn records who paid for shared costs and who owes whom, for friends, households and trips.
+It is self-hostable, and agents operate it through MCP as well as people through the web app.
+
+## Language
+
+**Person**:
+Anyone who can take part in an expense. A person is a **Member** (signed in with Google at least
+once) or a **Placeholder** (added by name or email, has not signed in yet).
+_Avoid_: user (in UI copy), contact
+
+**Placeholder**:
+A person added by someone else before they signed in. Signing in with Google under the
+placeholder's email claims it. A name-only placeholder in a group can be claimed through the
+group's invite link ("I am Grandma"). Claiming keeps every expense and balance.
+_Avoid_: ghost, guest, dummy user
+
+**Friend**:
+A person you share a group or an expense with, or added directly. Friendship is symmetric and
+created automatically when two people first share an expense or a group.
+
+**Group**:
+A named set of people who share costs: a home, a trip, a couple, or other. It has a default
+currency, a default split, an invite link, and a simplify-debts switch.
+
+**Expense**:
+A cost that one or more **Payers** paid and one or more **Participants** owe. It has a total, a
+currency, a date, a category, a split method and optional itemized lines, notes, receipt,
+comments and recurrence. An expense outside any group is a **Direct Expense** between friends.
+
+**Payment**:
+Money one person sent another to settle up. Stored as a ledger entry of kind `payment`. It moves
+both balances toward zero.
+_Avoid_: settlement transaction, transfer record
+
+**Split Method**:
+How the total is divided among participants: `equal`, `exact` (amounts), `percent`, `shares`
+(weights), `adjustment` (equal plus or minus per-person amounts), `itemized` (lines assigned to
+people, with tax/tip/fees in **Extras** spread proportionally).
+
+**Net Balance**:
+For one person in one scope (a group, a friend, everything) and one currency: what they paid
+minus what they owe. Positive means they are owed money.
+
+**Debt**:
+A directed amount "A owes B" in one currency. Group debts are **simplified** (fewest transfers)
+when the group's simplify-debts switch is on, otherwise derived pairwise from each expense.
+
+**Balance Explanation**:
+The breakdown of a balance with a friend into groups and the entries that produced it, so a person
+can answer "why do I owe this?".
+
+**Settle-Up Suggestion**:
+A debt presented as a one-click payment to record.
+
+**Activity**:
+A record of something that happened (expense added, edited, deleted, restored, commented, payment
+recorded, member joined, reminder sent). Recipients see it in their feed; unread items form the
+notification badge. Activities record whether an agent acted.
+
+**Agent Registration**:
+The auth.md flow where an agent registers with the person's email and receives its own API key
+once the person confirms a six-digit code. The key works for the REST API and for MCP.
+
+**Agent Connection**:
+An API key issued to an agent through agent registration, shown with its last use and revocable.

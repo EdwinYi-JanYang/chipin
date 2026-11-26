@@ -1,0 +1,290 @@
+# ChipIn product and API specification
+
+This file is the contract between the API, the web app and the MCP server. The schema lives in
+`api/migrations/00001_init.sql`. Domain words are defined in `CONTEXT.md`.
+
+## Principles
+
+- No paywall, no daily limits. Every feature is on for every person.
+- Money is `int64` minor units plus an ISO 4217 currency code. Never floats. Minor-unit exponent
+  comes from `internal/domain/money` (JPY 0, KWD/BHD/JOD/OMR/TND 3, everything else 2).
+- REST JSON is snake_case. Amounts on REST are `*_minor` integers. MCP accepts and returns
+  decimal strings (`"12.34"`) and converts at its edge.
+- IDs are UUIDv7.
+- Every list endpoint that can grow uses cursor pagination (`cursor`, `limit`, response
+  `next_cursor`), like money-tracker.
+
+## Access rules
+
+- A signed-in member can see a group and all its expenses while they are a current member.
+- A direct expense (no group) is visible to its payers and participants.
+- Anyone who can see an expense can edit, delete, restore and comment on it.
+- Placeholders cannot sign in, so they never act; members act on their behalf.
+- A member can be removed from a group (or leave) only when their net balance in that group is
+  zero in every currency. A friend can be removed only when the direct and group balances with
+  them are zero; removing a friend removes only the explicit friendship, not shared groups.
+- A group can be deleted only by a current member when every member's balance is zero.
+
+## Split math (`internal/domain/split`)
+
+All functions are pure. Inputs are validated and return typed sentinel errors.
+
+`Allocate(total int64, weights []Weight) []int64`: proportional allocation with the
+largest-remainder method. Weights are exact rationals (`big.Rat` or integer numerators over a
+common denominator), never floats. Leftover minor units go to the largest fractional remainders;
+ties go to the lower person id (string compare of the UUID). Sum of output always equals total.
+
+Methods (participants are distinct person ids):
+
+| method | per-participant value | rule |
+| --- | --- | --- |
+| `equal` | none | `Allocate(total, 1 each)` |
+| `exact` | owed amount in minor units | values must sum to total |
+| `percent` | percent as decimal string, up to 4 dp | values must sum to exactly 100; `Allocate(total, percents)` |
+| `shares` | positive decimal weight, up to 4 dp | `Allocate(total, shares)` |
+| `adjustment` | signed amount in minor units | `base = total - sum(adj)`; `owed_i = Allocate(base, 1 each)_i + adj_i`; base and every owed must be ≥ 0 |
+| `itemized` | none (items carry assignees) | each item is `Allocate(item, 1 each)` over its assignees; per-person subtotal; `extras` (tax/tip/fees) is `Allocate(extras, subtotals)`; owed = subtotal + extras share; total must equal sum(items) + extras; participants = union of assignees |
+
+Payers: one or more `(person_id, paid_minor)`, each > 0, summing to total.
+
+A participant may owe 0 (for example an `exact` value of 0); such rows are dropped before saving.
+
+Payment: payer = sender, single share = receiver, both = total, `split_method = exact`,
+`category = payment`.
+
+## Balances (`internal/domain/ledger`)
+
+Inputs are ledger entries (non-deleted expenses and payments) with payers and shares.
+
+- **Net** for person P in currency C = Σ paid − Σ owed over entries in that currency.
+- **Pairwise edges** of one entry: for each participant p and payer q with p ≠ q,
+  p owes q `Allocate(owed_p, weights = paid amounts of payers)` for q. Edges between the same
+  pair in the same currency net against each other.
+- **Group debts**: if `simplify_debts` is on, run greedy minimum cash flow on the members' nets
+  per currency (repeatedly pair the largest debtor with the largest creditor; ties by lower
+  person id). If off, use the netted pairwise edges of the group's entries.
+- **Friend balance** between me and F, per currency = Σ over shared groups of the group debts
+  between me and F + netted pairwise edges of direct entries between us. Positive means F owes me.
+- **Overall** for me = Σ friend balances per currency (equals Σ of my nets).
+
+These definitions make the friend view, group view and dashboard agree.
+
+## Categories (`internal/domain/category`)
+
+Fixed list, each with `id`, `label`, `section`, `icon` (lucide icon name):
+
+- Food & drink: `dining` (utensils), `groceries` (shopping-basket), `drinks` (wine), `coffee` (coffee)
+- Home: `rent` (house), `utilities` (plug), `internet` (wifi), `household` (spray-can), `furniture` (sofa), `maintenance` (wrench), `pets` (paw-print)
+- Transport: `fuel` (fuel), `parking` (square-parking), `taxi` (car-taxi-front), `transit` (train-front), `flights` (plane), `car` (car)
+- Travel: `lodging` (bed-double), `activities` (ticket)
+- Life: `medical` (stethoscope), `insurance` (shield), `clothing` (shirt), `gifts` (gift), `education` (graduation-cap), `childcare` (baby), `subscriptions` (repeat)
+- Entertainment: `entertainment` (clapperboard), `games` (gamepad-2), `sports` (dumbbell), `music` (music)
+- Other: `general` (receipt), `payment` (hand-coins, payments only)
+
+`Guess(description string) Category` maps keywords (case-insensitive, word match) to a category,
+for example uber/lyft/taxi→taxi, airbnb/hotel/hostel→lodging, costco/groceries/supermarket→groceries,
+netflix/spotify→subscriptions, pizza/dinner/lunch/restaurant/sushi→dining, beer/bar/wine→drinks,
+gas/petrol/fuel→fuel, rent→rent, hydro/electric/water bill→utilities. Unknown → `general`.
+
+## Activity kinds (`internal/domain/activity`)
+
+`expense_created`, `expense_updated`, `expense_deleted`, `expense_restored`, `comment_added`,
+`payment_recorded`, `payment_updated`, `group_created`, `group_updated`, `member_added`,
+`member_removed`, `member_joined`, `placeholder_claimed`, `reminder_sent`.
+
+Payload (one Go struct, all fields optional, stored as JSONB):
+`expense_description`, `total_minor`, `currency`, `changed_fields []string`, `comment_body`,
+`subject_person_id`, `subject_person_name`, `group_name`.
+
+Recipients: for expense/payment/comment kinds, the union of payers and participants before and
+after the change, plus all current group members for group expenses. For group kinds, current
+group members. For reminders, the reminded person. The actor is a recipient with `read_at` set.
+`via_agent` is true when the request authenticated with an API key issued through agent
+registration or any API key (both are non-browser).
+
+## REST API
+
+Ported from money-tracker unchanged in behavior (renamed for ChipIn):
+`GET /healthz`, `GET /v1/auth/google/start`, `GET /v1/auth/google/callback`,
+`POST /v1/auth/logout`, API keys under `/v1/auth/api-keys`, agent registration
+(`/auth.md`, `/.well-known/*`, `/agent/identity`, `/agent/identity/claim`, `/oauth2/token`,
+`/oauth2/revoke`). API key prefix `cik_`.
+
+`Person` shape used everywhere:
+`{ "id", "name", "email" (nullable), "avatar_url", "is_placeholder" }`.
+`Money` shape: `{ "currency": "USD", "amount_minor": 1234 }`.
+
+### Me
+
+- `GET /v1/me` → `Person` + `default_currency`.
+- `PATCH /v1/me` `{ name?, default_currency? }`.
+
+### People and friends
+
+- `GET /v1/people?q=` → people I know (friends and current co-members) matching name or email,
+  for pickers. Max 20.
+- `GET /v1/friends` → `{ friends: [Person] }` sorted by name.
+- `POST /v1/friends` `{ name, email? }` → `Person`. Existing person with that email → befriend
+  them. Otherwise create a placeholder (`created_by_user_id` = me).
+- `DELETE /v1/friends/{person_id}` → 409 `balance_not_settled` when a balance remains.
+- `PATCH /v1/people/{person_id}` `{ name?, email? }` → only for placeholders I know. 409 when the
+  email belongs to another person.
+
+### Groups
+
+`Group`: `{ id, name, kind, default_currency, simplify_debts, archived_at, created_at,
+members: [GroupMember], invite_url }`. `GroupMember`: `Person` + `default_weight` (nullable).
+
+- `GET /v1/groups?include_archived=false` → `{ groups: [Group] }`, most recently active first
+  (latest expense date, else created_at).
+- `POST /v1/groups` `{ name, kind, default_currency, members: [{ person_id } | { name, email? }] }`.
+  The creator is always a member. New people become placeholders and friends.
+- `GET /v1/groups/{id}`, `PATCH /v1/groups/{id}` `{ name?, kind?, default_currency?,
+  simplify_debts?, default_weights?: [{ person_id, weight }] | [] }` (empty list = equal).
+- `DELETE /v1/groups/{id}` → 409 `balance_not_settled` unless all zero.
+- `POST /v1/groups/{id}/archive`, `POST /v1/groups/{id}/unarchive`.
+- `POST /v1/groups/{id}/members` `{ person_id } | { name, email? }` → `GroupMember`.
+- `DELETE /v1/groups/{id}/members/{person_id}` → 409 `balance_not_settled`. Me = leave.
+- `POST /v1/groups/{id}/invite/rotate` → new `invite_url`.
+- `GET /v1/invites/{token}` → `{ group: { id, name, kind, member_count }, claimable: [Person] }`
+  (name-only placeholders in the group). Requires sign-in.
+- `POST /v1/invites/{token}/accept` `{ claim_person_id? }` → `Group`. Claiming merges the
+  placeholder into me: every row that references the placeholder now references me, then the
+  placeholder row is deleted, in one transaction. Already a member → returns the group.
+
+### Expenses and payments
+
+`ExpenseInput`:
+
+```json
+{
+  "group_id": "uuid or null",
+  "description": "Dinner at Lupa",
+  "category": "dining",
+  "currency": "USD",
+  "total_minor": 8420,
+  "date": "2026-11-20",
+  "notes": "",
+  "payers": [{ "person_id": "…", "paid_minor": 8420 }],
+  "split": {
+    "method": "equal | exact | percent | shares | adjustment | itemized",
+    "participants": [{ "person_id": "…", "value": "33.3333" }],
+    "items": [{ "name": "Pasta", "amount_minor": 2400, "person_ids": ["…"] }],
+    "extras_minor": 620
+  },
+  "repeat": "none | weekly | biweekly | monthly | yearly"
+}
+```
+
+`value` is a string: minor units for `exact`/`adjustment`, decimal for `percent`/`shares`,
+omitted for `equal`/`itemized`. `category` omitted → `Guess(description)`. For a group expense
+every payer and participant must be a current member. For a direct expense the creator must be a
+payer or participant, and all people become friends of each other.
+
+`Expense`: `{ id, kind, group_id, group_name, description, category, currency, total_minor,
+date, notes, split_method, extras_minor, payers: [{ person: Person, paid_minor }],
+shares: [{ person: Person, owed_minor, value }], items: [{ id, name, amount_minor, person_ids }],
+repeat, recurring_schedule_id, receipt_url, comment_count, my_effect_minor,
+created_by: Person, updated_by: Person, created_at, updated_at, deleted_at }`.
+`my_effect_minor` = my paid − my owed (positive: I lent; negative: I borrowed; 0: not involved).
+
+- `GET /v1/expenses?group_id&person_id&q&category&kind&date_from&date_to&include_deleted&cursor&limit`
+  → `{ expenses: [Expense], next_cursor }`. `person_id` = entries involving both me and them.
+  `q` matches description and notes (ILIKE).
+- `POST /v1/expenses` `ExpenseInput` → `Expense` (201).
+- `GET /v1/expenses/{id}`, `PUT /v1/expenses/{id}` `ExpenseInput` (changing `repeat` updates or
+  stops the schedule), `DELETE /v1/expenses/{id}` (soft), `POST /v1/expenses/{id}/restore`.
+- `POST /v1/expenses/preview` `ExpenseInput` → `{ shares: [{ person_id, owed_minor }] }` or the
+  validation error. No write. The web editor and MCP dry-run use it.
+- `GET /v1/expenses/{id}/history` → `{ activities: [Activity] }`.
+- `GET|POST /v1/expenses/{id}/comments` `{ body }`, `DELETE /v1/expenses/{id}/comments/{comment_id}`
+  (author only).
+- `PUT /v1/expenses/{id}/receipt` multipart field `file` (image/jpeg, png, webp, heic, pdf;
+  max 10 MB), `GET /v1/expenses/{id}/receipt` streams it, `DELETE` removes it. Stored under
+  `UPLOAD_DIR`.
+- `POST /v1/payments` `{ group_id?, from_person_id, to_person_id, currency, amount_minor, date,
+  notes? }` → `Expense` (kind `payment`). `PUT /v1/payments/{id}` same body.
+- `GET /v1/recurring` → `{ schedules: [{ id, frequency, next_date, template: Expense }] }`.
+  `DELETE /v1/recurring/{id}` stops it. A background loop in the API (every 15 minutes, and at
+  start) creates due expenses by copying the template with the due date and advances `next_date`
+  until it is in the future.
+- `GET /v1/categories` → `{ categories: [{ id, label, section, icon }] }`.
+
+Validation errors return 422 with Huma's error model; the `detail` names the rule, such as
+`"split percents add up to 99.5, not 100"` or `"payers paid 80.00, total is 84.20"`.
+
+### Balances, settle up, insights
+
+- `GET /v1/balances` → `{ totals: [{ currency, owed_to_me_minor, i_owe_minor, net_minor }],
+  converted: { currency, owed_to_me_minor, i_owe_minor, net_minor, rates_date } | null,
+  friends: [{ person, balances: [Money] }], groups: [{ group_id, balances: [Money] }] }`.
+  `friends` includes everyone with a non-zero balance plus every friend (zero balances empty).
+  `converted` uses my default currency and the FX gateway; null if rates are unavailable.
+- `GET /v1/groups/{id}/balances` → `{ members: [{ person, balances: [Money] }],
+  debts: [{ from: Person, to: Person, currency, amount_minor }], simplified }`.
+- `GET /v1/friends/{person_id}/balance` → `{ person, balances: [Money], groups: [{ group_id,
+  group_name, balances: [Money] }], direct: [Money] }` (the Balance Explanation).
+- `GET /v1/settle-up?group_id&person_id` → `{ suggestions: [{ from: Person, to: Person, currency,
+  amount_minor, group_id }] }`, only debts where I am `from` or `to`. Without `group_id` it
+  covers direct debts and every group, one row per (counterparty, group, currency).
+- `POST /v1/reminders` `{ person_id, group_id? }` → 204, records `reminder_sent`.
+- `GET /v1/insights?group_id&date_from&date_to` → my share in my default currency (other
+  currencies converted, `approximate: true` when any were): `{ currency, approximate,
+  my_share_minor, paid_minor, by_category: [{ category, amount_minor }],
+  by_month: [{ month: "2026-11", my_share_minor, paid_minor }], top_expenses: [Expense] }`.
+- `GET /v1/groups/{id}/totals?date_from&date_to` → `{ totals: [{ currency, spent_minor,
+  members: [{ person, paid_minor, share_minor }] }] }` (payments excluded).
+- `GET /v1/fx/rates?base=USD` → `{ base, date, rates: { "EUR": "0.9213" } }`. Gateway uses
+  `https://api.frankfurter.dev/v1/latest?base=…`, cached in Redis for 12 hours.
+
+### Activity
+
+`Activity`: `{ id, kind, actor: Person | null, via_agent, group_id, group_name, expense_id,
+payload: { expense_description, total_minor, currency, changed_fields, comment_body,
+subject_person: Person | null }, my_effect_minor, created_at, read }`.
+
+- `GET /v1/activity?group_id&cursor&limit` → `{ activities: [Activity], next_cursor }`.
+- `GET /v1/activity/unread-count` → `{ count }`.
+- `POST /v1/activity/read` `{ activity_ids?: [] }` (omitted = all) → 204.
+
+### Import and export
+
+- `GET /v1/export/expenses.csv?group_id` → CSV with header
+  `Date,Description,Category,Cost,Currency,<Person name>...` where each person column is that
+  person's net effect (paid − owed) as a decimal. Same layout as the Splitwise export so it
+  imports elsewhere.
+- `POST /v1/groups/{id}/import/preview` multipart `file` (a Splitwise CSV export) →
+  `{ people_columns: [string], row_count, payment_count, currencies: [string],
+  suggested_mapping: [{ column, person_id | null }] }`. Rows with an empty date (the trailing
+  "Total balance" line) are skipped.
+- `POST /v1/groups/{id}/import` multipart `file` + `mapping` JSON
+  `[{ column, person_id } | { column, create_placeholder_name }]` → `{ imported_count }`.
+  Reconstruction per row with cost C and nets n_i: category `Payment` → a payment from the
+  positive to the negative person. Otherwise payers are the people with n_i > 0, each paying
+  `Allocate(C, n_i)`, and every person's `owed = paid − n_i` (exact split). All rows in one
+  transaction; one `expense_created` activity summarising the import.
+
+## MCP (`/mcp`)
+
+Served by the API with the official Go SDK (`github.com/modelcontextprotocol/go-sdk`),
+Streamable HTTP, authenticated with a ChipIn API key (`Authorization: Bearer cik_…`). A request
+without a valid key gets 401 with the same `WWW-Authenticate` resource metadata hint as the REST
+API, so auth.md-capable agents can register themselves.
+
+Tools call the same services as REST. Amounts are decimal strings. People, groups and categories
+accept an id or a name; a name resolves only on a unique case-insensitive match, an ambiguous name
+fails listing the candidates, and a missing name fails listing the closest matches. `me` means the
+caller.
+
+`whoami`, `list_groups`, `get_group`, `create_group`, `add_group_member`, `list_friends`,
+`add_friend`, `get_balances`, `explain_balance` (friend), `get_group_balances`,
+`list_expenses` (filters as REST), `get_expense`, `add_expense`, `update_expense`,
+`delete_expense`, `restore_expense`, `record_payment`, `settle_up_suggestions`, `add_comment`,
+`list_activity`, `list_categories`.
+
+`add_expense` defaults: payer `me` paying the full amount, participants = all group members (or
+me + the named friends for a direct expense), method `equal`, currency = group default (else my
+default), date today, category guessed. `dry_run: true` returns the computed shares without
+saving. Every tool result is a short human-readable sentence plus structured JSON content.
+
+Write tools mark their activities `via_agent`.
