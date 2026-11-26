@@ -1,0 +1,217 @@
+import { env } from "~/lib/env.server"
+import {
+  clearSession,
+  getSessionToken,
+  setSessionToken,
+} from "~/lib/session.server"
+
+type FetchApiOptions = {
+  headers?: HeadersInit
+  method?: string
+  pathname?: string
+  search?: string
+}
+
+type FetchApiResult = {
+  response: Response
+  sessionCookie?: string
+}
+
+type StreamingRequestInit = RequestInit & { duplex: "half" }
+
+const FORWARDED_REQUEST_HEADERS_TO_STRIP = [
+  "connection",
+  "content-length",
+  "cookie",
+  "host",
+]
+
+const RESPONSE_HEADERS_TO_STRIP = [
+  "authorization",
+  "content-length",
+  "set-cookie",
+]
+
+const STREAMED_RESPONSE_HEADERS_TO_STRIP = [
+  "authorization",
+  "content-encoding",
+  "content-length",
+  "set-cookie",
+]
+
+const getApiUrl = (request: Request, pathname?: string, search?: string) => {
+  const requestUrl = new URL(request.url)
+  const targetUrl = new URL(env.apiOrigin)
+
+  targetUrl.pathname = pathname ?? requestUrl.pathname
+  targetUrl.search = search ?? requestUrl.search
+
+  return targetUrl
+}
+
+const readRequestBody = async (request: Request) => {
+  if (request.method === "GET" || request.method === "HEAD") {
+    return undefined
+  }
+
+  return request.arrayBuffer()
+}
+
+const extractBearerToken = (value: string | null) => {
+  if (!value?.startsWith("Bearer ")) {
+    return null
+  }
+
+  const sessionToken = value.slice("Bearer ".length).trim()
+  return sessionToken.length > 0 ? sessionToken : null
+}
+
+const buildUpstreamHeaders = async (
+  request: Request,
+  headersOverride?: HeadersInit
+) => {
+  const upstreamHeaders = new Headers(request.headers)
+  for (const headerName of FORWARDED_REQUEST_HEADERS_TO_STRIP) {
+    upstreamHeaders.delete(headerName)
+  }
+
+  const sessionToken = await getSessionToken(request)
+  if (sessionToken) {
+    upstreamHeaders.set("Authorization", `Bearer ${sessionToken}`)
+  }
+
+  if (headersOverride) {
+    const overrideHeaders = new Headers(headersOverride)
+    for (const [headerName, headerValue] of overrideHeaders) {
+      upstreamHeaders.set(headerName, headerValue)
+    }
+  }
+
+  return upstreamHeaders
+}
+
+export const fetchApi = async (
+  request: Request,
+  options: FetchApiOptions = {}
+): Promise<FetchApiResult> => {
+  const method = options.method ?? request.method
+  const targetUrl = getApiUrl(request, options.pathname, options.search)
+  const body = await readRequestBody(request)
+  const headers = await buildUpstreamHeaders(request, options.headers)
+
+  const send = async (upstreamHeaders: Headers) =>
+    await fetch(targetUrl, {
+      body,
+      headers: upstreamHeaders,
+      method,
+      redirect: "manual",
+    })
+
+  let response = await send(headers)
+
+  // The API only applies LOCAL_AUTH_BYPASS to requests that arrive without
+  // credentials, so a stale session cookie (expired, revoked, or dropped from
+  // Redis) answers 401 and would send local development to the Google sign-in
+  // page. Retry once without them so the bypass can issue a fresh session in
+  // the same request.
+  if (
+    response.status === 401 &&
+    env.localAuthBypass &&
+    headers.has("Authorization")
+  ) {
+    const anonymousHeaders = new Headers(headers)
+    anonymousHeaders.delete("Authorization")
+    response = await send(anonymousHeaders)
+  }
+
+  const sessionToken = extractBearerToken(response.headers.get("Authorization"))
+
+  return {
+    response,
+    sessionCookie: sessionToken
+      ? await setSessionToken(sessionToken)
+      : undefined,
+  }
+}
+
+export const proxyApiRequest = async (
+  request: Request,
+  options: FetchApiOptions = {}
+) => {
+  const { response, sessionCookie } = await fetchApi(request, options)
+  const responseHeaders = new Headers(response.headers)
+
+  for (const headerName of RESPONSE_HEADERS_TO_STRIP) {
+    responseHeaders.delete(headerName)
+  }
+
+  if (sessionCookie) {
+    responseHeaders.append("Set-Cookie", sessionCookie)
+  }
+
+  return new Response(response.body, {
+    headers: responseHeaders,
+    status: response.status,
+    statusText: response.statusText,
+  })
+}
+
+// MCP speaks Streamable HTTP: requests carry a streaming body and responses are
+// server-sent events that must not be buffered. The caller's Authorization
+// header is the whole credential, so it is forwarded unchanged and the browser
+// session cookie is never added.
+export const proxyStreamingApiRequest = async (
+  request: Request,
+  options: FetchApiOptions = {}
+) => {
+  const targetUrl = getApiUrl(request, options.pathname, options.search)
+  const upstreamHeaders = new Headers(request.headers)
+  for (const headerName of FORWARDED_REQUEST_HEADERS_TO_STRIP) {
+    upstreamHeaders.delete(headerName)
+  }
+
+  if (options.headers) {
+    const overrideHeaders = new Headers(options.headers)
+    for (const [headerName, headerValue] of overrideHeaders) {
+      upstreamHeaders.set(headerName, headerValue)
+    }
+  }
+
+  const hasBody = request.method !== "GET" && request.method !== "HEAD"
+  const init: StreamingRequestInit = {
+    body: hasBody ? request.body : undefined,
+    duplex: "half",
+    headers: upstreamHeaders,
+    method: request.method,
+    redirect: "manual",
+  }
+  const response = await fetch(targetUrl, init)
+  const responseHeaders = new Headers(response.headers)
+
+  for (const headerName of STREAMED_RESPONSE_HEADERS_TO_STRIP) {
+    responseHeaders.delete(headerName)
+  }
+
+  return new Response(response.body, {
+    headers: responseHeaders,
+    status: response.status,
+    statusText: response.statusText,
+  })
+}
+
+export const logoutUser = async (request: Request) => {
+  const { response } = await fetchApi(request, {
+    headers: { Accept: "application/json" },
+    method: "POST",
+    pathname: "/v1/auth/logout",
+  })
+  const headers = new Headers({
+    "Set-Cookie": await clearSession(request),
+  })
+
+  if (response.ok || response.status === 401) {
+    return { headers, ok: true as const }
+  }
+
+  return { headers, ok: false as const, response }
+}
