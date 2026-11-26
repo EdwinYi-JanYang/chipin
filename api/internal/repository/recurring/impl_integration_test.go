@@ -103,7 +103,12 @@ func (f *fixture) template(t *testing.T) domainexpense.Expense {
 func (f *fixture) createTemplate(t *testing.T) domainexpense.Expense {
 	t.Helper()
 
-	template := f.template(t)
+	return f.storeTemplate(t, f.template(t))
+}
+
+func (f *fixture) storeTemplate(t *testing.T, template domainexpense.Expense) domainexpense.Expense {
+	t.Helper()
+
 	activityID := mustV7(t)
 	total := template.TotalMinor
 	created, err := f.expenses.CreateExpense(context.Background(), template, domainactivity.NewActivity{
@@ -232,6 +237,112 @@ func TestProcessNextDueStopsScheduleWhenATemplatePersonLeft(t *testing.T) {
 	claimed, err = f.repository.ProcessNextDue(ctx, time.Date(2026, time.January, 2, 9, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
 	require.False(t, claimed)
+}
+
+func TestUpdateExpenseDoesNotReplayCaughtUpPeriods(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		date         time.Time
+		repeat       domainexpense.Repeat
+		wantNextDate time.Time
+	}{
+		{
+			name:         "moved template date",
+			date:         time.Date(2026, time.January, 2, 0, 0, 0, 0, time.UTC),
+			repeat:       domainexpense.RepeatMonthly,
+			wantNextDate: time.Date(2026, time.December, 2, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			name:         "changed frequency",
+			date:         time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC),
+			repeat:       domainexpense.RepeatWeekly,
+			wantNextDate: time.Date(2026, time.November, 12, 0, 0, 0, 0, time.UTC),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			f := newFixture(t)
+			ctx := context.Background()
+			template := f.template(t)
+			template.Date = time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+			created := f.storeTemplate(t, template)
+			schedule := f.schedule(t, created.ID, "monthly", template.Date)
+
+			caughtUp := time.Date(2026, time.November, 1, 9, 0, 0, 0, time.UTC)
+			for {
+				claimed, err := f.repository.ProcessNextDue(ctx, caughtUp)
+				require.NoError(t, err)
+				if !claimed {
+					break
+				}
+			}
+			require.Equal(t, 11, countInstances(t, f.pool, schedule.ID))
+			require.Equal(t, 11, countInstanceDates(t, f.pool, schedule.ID))
+			last := latestInstanceDate(t, f.pool, schedule.ID)
+			require.Equal(t, time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), last)
+
+			moved := created
+			moved.Repeat = tt.repeat
+			moved.Date = tt.date
+			moved.UpdatedAt = f.now.Add(time.Hour)
+			_, err := f.expenses.UpdateExpense(ctx, moved, domainactivity.NewActivity{
+				ID:          mustV7(t),
+				ActorUserID: f.alex.ID,
+				Kind:        domainactivity.KindExpenseUpdated,
+				GroupID:     f.groupID,
+				ExpenseID:   created.ID,
+				CreatedAt:   f.now.Add(time.Hour),
+			})
+			require.NoError(t, err)
+
+			policy, err := f.queries.GetActiveRecurringScheduleByTemplate(ctx, uuidValue(created.ID))
+			require.NoError(t, err)
+			require.Equal(t, tt.wantNextDate, policy.NextDate)
+			require.True(t, policy.NextDate.After(last))
+
+			claimed, err := f.repository.ProcessNextDue(ctx, caughtUp)
+			require.NoError(t, err)
+			require.False(t, claimed)
+			require.Equal(t, 11, countInstances(t, f.pool, schedule.ID))
+			require.Equal(t, 11, countInstanceDates(t, f.pool, schedule.ID))
+			require.Equal(t, last, latestInstanceDate(t, f.pool, schedule.ID))
+		})
+	}
+}
+
+func countInstances(t *testing.T, pool *pgxpool.Pool, scheduleID uuid.UUID) int {
+	t.Helper()
+
+	var count int
+	require.NoError(t, pool.QueryRow(context.Background(),
+		"SELECT count(*) FROM expenses WHERE recurring_schedule_id = $1", uuidValue(scheduleID)).Scan(&count))
+
+	return count
+}
+
+func countInstanceDates(t *testing.T, pool *pgxpool.Pool, scheduleID uuid.UUID) int {
+	t.Helper()
+
+	var count int
+	require.NoError(t, pool.QueryRow(context.Background(),
+		"SELECT count(DISTINCT expense_date) FROM expenses WHERE recurring_schedule_id = $1", uuidValue(scheduleID)).Scan(&count))
+
+	return count
+}
+
+func latestInstanceDate(t *testing.T, pool *pgxpool.Pool, scheduleID uuid.UUID) time.Time {
+	t.Helper()
+
+	var latest time.Time
+	require.NoError(t, pool.QueryRow(context.Background(),
+		"SELECT max(expense_date) FROM expenses WHERE recurring_schedule_id = $1", uuidValue(scheduleID)).Scan(&latest))
+
+	return latest
 }
 
 func TestListSchedulesForActor(t *testing.T) {

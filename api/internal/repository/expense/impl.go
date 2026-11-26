@@ -78,7 +78,8 @@ func (r *ExpenseRepositoryImpl) CreateExpenses(ctx context.Context, inputs []dom
 
 // UpdateExpense replaces the payers, shares and items of an existing expense and
 // records the update in the same transaction. A changed template date or repeat
-// frequency moves the recurring schedule to the next occurrence with it.
+// frequency moves the recurring schedule to the first occurrence it has not
+// created yet.
 func (r *ExpenseRepositoryImpl) UpdateExpense(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
 	var updated domainexpense.Expense
 
@@ -500,15 +501,42 @@ func rescheduleTemplate(ctx context.Context, queries *sqlc.Queries, input domain
 	if schedule.Frequency == string(input.Repeat) && previousDate.Equal(input.Date) {
 		return nil
 	}
+	nextDate, nextErr := nextUnplayedDate(ctx, queries, input, schedule.ID)
+	if nextErr != nil {
+		return nextErr
+	}
 	if _, err := queries.UpdateRecurringSchedule(ctx, sqlc.UpdateRecurringScheduleParams{
 		ID:        schedule.ID,
 		Frequency: string(input.Repeat),
-		NextDate:  input.Repeat.Next(input.Date),
+		NextDate:  nextDate,
 	}); err != nil {
 		return fmt.Errorf("reschedule recurring template: %w", err)
 	}
 
 	return nil
+}
+
+// nextUnplayedDate is the first occurrence after the template's new date that
+// the runner has not created yet. The latest copy, deleted or not, covers its
+// own period, so the next date has to land after the period that copy ends.
+func nextUnplayedDate(ctx context.Context, queries *sqlc.Queries, input domainexpense.Expense, scheduleID pgtype.UUID) (time.Time, error) {
+	next := input.Repeat.Next(input.Date)
+	last, err := queries.LatestRecurringInstanceDate(ctx, sqlc.LatestRecurringInstanceDateParams{
+		RecurringScheduleID: scheduleID,
+		TemplateExpenseID:   pgtypeUUID(input.ID),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return next, nil
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("get latest recurring instance: %w", err)
+	}
+	periodEnd := input.Repeat.Next(last)
+	for next.Before(periodEnd) {
+		next = input.Repeat.Next(next)
+	}
+
+	return next, nil
 }
 
 func (r *ExpenseRepositoryImpl) record(ctx context.Context, queries *sqlc.Queries, record domainactivity.NewActivity) error {

@@ -152,6 +152,30 @@ func (q *Queries) GetRecurringScheduleForActor(ctx context.Context, arg GetRecur
 	return i, err
 }
 
+const latestRecurringInstanceDate = `-- name: LatestRecurringInstanceDate :one
+SELECT expense_date
+FROM expenses
+WHERE recurring_schedule_id = $1
+  AND id <> $2
+ORDER BY expense_date DESC
+LIMIT 1
+`
+
+type LatestRecurringInstanceDateParams struct {
+	RecurringScheduleID pgtype.UUID `json:"recurring_schedule_id"`
+	TemplateExpenseID   pgtype.UUID `json:"template_expense_id"`
+}
+
+// A rescheduled template must not replay a period that already has a copy, so
+// the latest copy date is the floor for the new next_date. Deleted copies still
+// count: deleting one must not bring it back.
+func (q *Queries) LatestRecurringInstanceDate(ctx context.Context, arg LatestRecurringInstanceDateParams) (time.Time, error) {
+	row := q.db.QueryRow(ctx, latestRecurringInstanceDate, arg.RecurringScheduleID, arg.TemplateExpenseID)
+	var expense_date time.Time
+	err := row.Scan(&expense_date)
+	return expense_date, err
+}
+
 const listRecurringSchedulesForActor = `-- name: ListRecurringSchedulesForActor :many
 SELECT rs.id, rs.template_expense_id, rs.frequency, rs.next_date,
        rs.created_by_user_id, rs.created_at, rs.stopped_at

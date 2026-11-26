@@ -28,6 +28,17 @@ SET frequency = $2,
 WHERE id = $1 AND stopped_at IS NULL
 RETURNING *;
 
+-- name: LatestRecurringInstanceDate :one
+-- A rescheduled template must not replay a period that already has a copy, so
+-- the latest copy date is the floor for the new next_date. Deleted copies still
+-- count: deleting one must not bring it back.
+SELECT expense_date
+FROM expenses
+WHERE recurring_schedule_id = sqlc.arg(recurring_schedule_id)
+  AND id <> sqlc.arg(template_expense_id)
+ORDER BY expense_date DESC
+LIMIT 1;
+
 -- name: StopRecurringSchedule :one
 UPDATE recurring_schedules
 SET stopped_at = $2
