@@ -1,0 +1,341 @@
+//go:build integration
+// +build integration
+
+package recurring_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	domainactivity "github.com/pl3lee/chipin/api/internal/domain/activity"
+	domaincategory "github.com/pl3lee/chipin/api/internal/domain/category"
+	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
+	domainmoney "github.com/pl3lee/chipin/api/internal/domain/money"
+	domainsplit "github.com/pl3lee/chipin/api/internal/domain/split"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	activityrepo "github.com/pl3lee/chipin/api/internal/repository/activity"
+	repositorydb "github.com/pl3lee/chipin/api/internal/repository/db"
+	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
+	expenserepo "github.com/pl3lee/chipin/api/internal/repository/expense"
+	recurringrepo "github.com/pl3lee/chipin/api/internal/repository/recurring"
+	testpostgres "github.com/pl3lee/chipin/api/internal/testutil/postgres"
+	"github.com/stretchr/testify/require"
+)
+
+type fixture struct {
+	pool       *pgxpool.Pool
+	queries    *sqlc.Queries
+	expenses   *expenserepo.ExpenseRepositoryImpl
+	repository *recurringrepo.RecurringRepositoryImpl
+	alex       domainuser.User
+	sam        domainuser.User
+	grandma    domainuser.User
+	groupID    uuid.UUID
+	now        time.Time
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+
+	pool := testpostgres.NewPool(t)
+	queries := sqlc.New(pool)
+	transactor := repositorydb.NewPgxTransactor(pool)
+	activities := activityrepo.NewActivityRepository(queries, transactor)
+	expenses := expenserepo.NewExpenseRepository(queries, transactor, activities)
+	repository := recurringrepo.NewRecurringRepository(queries, transactor, expenses)
+	now := time.Date(2026, time.November, 20, 10, 0, 0, 0, time.UTC)
+
+	alex := createUser(t, queries, "Alex Rivera", "alex@example.com", now)
+	sam := createUser(t, queries, "Sam Chen", "sam@example.com", now)
+	grandma := createUser(t, queries, "Grandma", "", now)
+
+	groupID := mustV7(t)
+	_, err := queries.CreateGroup(context.Background(), sqlc.CreateGroupParams{
+		ID:              uuidValue(groupID),
+		Name:            "Home",
+		Kind:            "home",
+		DefaultCurrency: "USD",
+		SimplifyDebts:   true,
+		InviteToken:     "invite-" + groupID.String(),
+		CreatedByUserID: uuidValue(alex.ID),
+		CreatedAt:       timestamp(now),
+		UpdatedAt:       timestamp(now),
+	})
+	require.NoError(t, err)
+	for _, person := range []domainuser.User{alex, sam} {
+		_, err := queries.AddGroupMember(context.Background(), sqlc.AddGroupMemberParams{
+			GroupID:  uuidValue(groupID),
+			UserID:   uuidValue(person.ID),
+			JoinedAt: timestamp(now),
+		})
+		require.NoError(t, err)
+	}
+
+	return &fixture{pool: pool, queries: queries, expenses: expenses, repository: repository, alex: alex, sam: sam, grandma: grandma, groupID: groupID, now: now}
+}
+
+func (f *fixture) template(t *testing.T) domainexpense.Expense {
+	t.Helper()
+
+	return domainexpense.Expense{
+		ID:          mustV7(t),
+		Kind:        domainexpense.KindExpense,
+		GroupID:     f.groupID,
+		Description: "Rent",
+		Category:    domaincategory.Rent,
+		Currency:    domainmoney.Currency("USD"),
+		TotalMinor:  100000,
+		SplitMethod: domainsplit.MethodEqual,
+		Date:        time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC),
+		Payers:      []domainexpense.Payer{{Person: f.alex, PaidMinor: 100000}},
+		Shares:      []domainexpense.Share{{Person: f.alex, OwedMinor: 50000}, {Person: f.sam, OwedMinor: 50000}},
+		CreatedBy:   f.alex,
+		UpdatedBy:   f.alex,
+		CreatedAt:   f.now,
+		UpdatedAt:   f.now,
+	}
+}
+
+func (f *fixture) createTemplate(t *testing.T) domainexpense.Expense {
+	t.Helper()
+
+	template := f.template(t)
+	activityID := mustV7(t)
+	total := template.TotalMinor
+	created, err := f.expenses.CreateExpense(context.Background(), template, domainactivity.NewActivity{
+		ID:          activityID,
+		ActorUserID: f.alex.ID,
+		Kind:        domainactivity.KindExpenseCreated,
+		GroupID:     f.groupID,
+		ExpenseID:   template.ID,
+		Payload:     domainactivity.Payload{ExpenseDescription: template.Description, TotalMinor: &total, Currency: "USD"},
+		Recipients:  []uuid.UUID{f.sam.ID},
+		CreatedAt:   f.now,
+	})
+	require.NoError(t, err)
+
+	return created
+}
+
+func (f *fixture) schedule(t *testing.T, templateID uuid.UUID, frequency string, nextDate time.Time) domainexpense.Schedule {
+	t.Helper()
+
+	schedule, err := f.repository.CreateSchedule(context.Background(), domainexpense.ScheduleInput{
+		ID:                mustV7(t),
+		TemplateExpenseID: templateID,
+		Frequency:         domainexpense.Repeat(frequency),
+		NextDate:          nextDate,
+		CreatedByUserID:   f.alex.ID,
+		CreatedAt:         f.now,
+	})
+	require.NoError(t, err)
+
+	return schedule
+}
+
+func TestProcessNextDueCreatesInstanceAndAdvances(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	template := f.createTemplate(t)
+	dueDate := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	schedule := f.schedule(t, template.ID, "monthly", dueDate)
+
+	claimed, err := f.repository.ProcessNextDue(ctx, time.Date(2026, time.December, 2, 9, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.True(t, claimed)
+
+	instance := findInstance(t, f.pool, template.ID, schedule.ID)
+	require.Equal(t, dueDate, instance.date)
+	require.Equal(t, "Rent", instance.description)
+	require.Equal(t, int64(100000), instance.totalMinor)
+	require.Len(t, instance.shares, 2)
+
+	policy, err := f.queries.GetActiveRecurringScheduleByTemplate(ctx, uuidValue(template.ID))
+	require.NoError(t, err)
+	require.Equal(t, time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC), policy.NextDate)
+
+	claimed, err = f.repository.ProcessNextDue(ctx, time.Date(2026, time.December, 2, 9, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.False(t, claimed)
+
+	activities := readActivities(t, f.pool, instance.id)
+	require.Len(t, activities, 1)
+	require.Equal(t, string(domainactivity.KindExpenseCreated), activities[0].kind)
+	require.Equal(t, f.alex.ID, activities[0].actorID)
+}
+
+func TestProcessNextDueCatchesUpMissedPeriods(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	template := f.createTemplate(t)
+	policy := f.schedule(t, template.ID, "monthly", time.Date(2026, time.January, 31, 0, 0, 0, 0, time.UTC))
+
+	for i := 0; i < 5; i++ {
+		claimed, err := f.repository.ProcessNextDue(ctx, time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC))
+		require.NoError(t, err)
+		if !claimed {
+			break
+		}
+	}
+	var count int
+	require.NoError(t, f.pool.QueryRow(ctx,
+		"SELECT count(*) FROM expenses WHERE recurring_schedule_id = $1", uuidValue(policy.ID)).Scan(&count))
+	require.Equal(t, 4, count)
+
+	var nextDate time.Time
+	require.NoError(t, f.pool.QueryRow(ctx,
+		"SELECT next_date FROM recurring_schedules WHERE id = $1", uuidValue(policy.ID)).Scan(&nextDate))
+	require.Equal(t, time.Date(2026, time.May, 28, 0, 0, 0, 0, time.UTC), nextDate)
+}
+
+func TestListSchedulesForActor(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	template := f.createTemplate(t)
+	policy := f.schedule(t, template.ID, "weekly", time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC))
+
+	schedules, err := f.repository.ListSchedules(ctx, f.sam.ID)
+	require.NoError(t, err)
+	require.Len(t, schedules, 1)
+	require.Equal(t, policy.ID, schedules[0].ID)
+	require.Equal(t, template.ID, schedules[0].Template.ID)
+	require.Equal(t, "Rent", schedules[0].Template.Description)
+	require.Len(t, schedules[0].Template.Shares, 2)
+
+	none, err := f.repository.ListSchedules(ctx, f.grandma.ID)
+	require.NoError(t, err)
+	require.Empty(t, none)
+}
+
+func TestStopSchedule(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	template := f.createTemplate(t)
+	policy := f.schedule(t, template.ID, "monthly", time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC))
+
+	stopped, err := f.repository.StopSchedule(ctx, domainexpense.ScheduleStop{ID: policy.ID, StoppedAt: f.now})
+	require.NoError(t, err)
+	require.False(t, stopped.StoppedAt.IsZero())
+
+	_, err = f.repository.GetActiveScheduleByTemplate(ctx, template.ID)
+	require.ErrorIs(t, err, domainexpense.ErrScheduleNotFound)
+
+	claimed, err := f.repository.ProcessNextDue(ctx, time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC))
+	require.NoError(t, err)
+	require.False(t, claimed)
+}
+
+type instanceRow struct {
+	id          uuid.UUID
+	date        time.Time
+	description string
+	totalMinor  int64
+	shares      []int64
+}
+
+func findInstance(t *testing.T, pool *pgxpool.Pool, templateID uuid.UUID, scheduleID uuid.UUID) instanceRow {
+	t.Helper()
+
+	var instance instanceRow
+	require.NoError(t, pool.QueryRow(context.Background(),
+		"SELECT id, expense_date, description, total_minor FROM expenses WHERE recurring_schedule_id = $1 AND id <> $2",
+		uuidValue(scheduleID), uuidValue(templateID),
+	).Scan(&instance.id, &instance.date, &instance.description, &instance.totalMinor))
+
+	rows, err := pool.Query(context.Background(),
+		"SELECT owed_minor FROM expense_shares WHERE expense_id = $1 ORDER BY user_id", uuidValue(instance.id))
+	require.NoError(t, err)
+	defer rows.Close()
+	for rows.Next() {
+		var owed int64
+		require.NoError(t, rows.Scan(&owed))
+		instance.shares = append(instance.shares, owed)
+	}
+	require.NoError(t, rows.Err())
+
+	return instance
+}
+
+type activityRow struct {
+	kind    string
+	actorID uuid.UUID
+}
+
+func readActivities(t *testing.T, pool *pgxpool.Pool, expenseID uuid.UUID) []activityRow {
+	t.Helper()
+
+	rows, err := pool.Query(context.Background(),
+		"SELECT kind, actor_user_id FROM activities WHERE expense_id = $1 ORDER BY created_at, id", uuidValue(expenseID))
+	require.NoError(t, err)
+	defer rows.Close()
+
+	var activities []activityRow
+	for rows.Next() {
+		var kind string
+		var actor pgtype.UUID
+		require.NoError(t, rows.Scan(&kind, &actor))
+		activities = append(activities, activityRow{kind: kind, actorID: uuid.UUID(actor.Bytes)})
+	}
+	require.NoError(t, rows.Err())
+
+	return activities
+}
+
+func createUser(t *testing.T, queries *sqlc.Queries, name, email string, now time.Time) domainuser.User {
+	t.Helper()
+
+	id := mustV7(t)
+	subject := ""
+	if email != "" {
+		subject = "google-" + id.String()
+	}
+	_, err := queries.CreateUser(context.Background(), sqlc.CreateUserParams{
+		ID:              uuidValue(id),
+		Email:           text(email),
+		GoogleSubject:   text(subject),
+		Name:            name,
+		DefaultCurrency: "USD",
+		CreatedAt:       timestamp(now),
+		UpdatedAt:       timestamp(now),
+	})
+	require.NoError(t, err)
+
+	return domainuser.User{ID: id, Email: email, GoogleSubject: subject, Name: name, DefaultCurrency: "USD"}
+}
+
+func mustV7(t *testing.T) uuid.UUID {
+	t.Helper()
+
+	id, err := uuid.NewV7()
+	require.NoError(t, err)
+
+	return id
+}
+
+func uuidValue(value uuid.UUID) pgtype.UUID {
+	return pgtype.UUID{Bytes: value, Valid: true}
+}
+
+func text(value string) pgtype.Text {
+	if value == "" {
+		return pgtype.Text{}
+	}
+
+	return pgtype.Text{String: value, Valid: true}
+}
+
+func timestamp(value time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: value, Valid: true}
+}

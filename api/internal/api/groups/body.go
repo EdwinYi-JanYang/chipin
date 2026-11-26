@@ -1,0 +1,119 @@
+package groups
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	persontransport "github.com/pl3lee/chipin/api/internal/api/persontransport"
+	sharedapi "github.com/pl3lee/chipin/api/internal/api/shared"
+	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
+	domainperson "github.com/pl3lee/chipin/api/internal/domain/person"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
+)
+
+// GroupMemberBody is a Person plus their default split weight.
+type GroupMemberBody struct {
+	persontransport.Person
+	DefaultWeight *int32 `json:"default_weight"`
+}
+
+// GroupBody is the Group shape every group endpoint returns.
+type GroupBody struct {
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Kind            string            `json:"kind"`
+	DefaultCurrency string            `json:"default_currency"`
+	SimplifyDebts   bool              `json:"simplify_debts"`
+	ArchivedAt      *string           `json:"archived_at"`
+	CreatedAt       string            `json:"created_at"`
+	Members         []GroupMemberBody `json:"members"`
+	InviteURL       string            `json:"invite_url"`
+}
+
+// NewGroupBody maps a domain group onto the REST shape.
+func NewGroupBody(group domaingroup.Group, publicAppOrigin string) GroupBody {
+	members := make([]GroupMemberBody, 0, len(group.Members))
+	for _, member := range group.Members {
+		members = append(members, newGroupMemberBody(member))
+	}
+
+	return GroupBody{
+		ID:              group.ID.String(),
+		Name:            group.Name,
+		Kind:            string(group.Kind),
+		DefaultCurrency: string(group.DefaultCurrency),
+		SimplifyDebts:   group.SimplifyDebts,
+		ArchivedAt:      formatOptionalTimestamp(group.ArchivedAt),
+		CreatedAt:       formatTimestamp(group.CreatedAt),
+		Members:         members,
+		InviteURL:       group.InviteURL(publicAppOrigin),
+	}
+}
+
+func newGroupMemberBody(member domaingroup.Member) GroupMemberBody {
+	return GroupMemberBody{
+		Person:        persontransport.New(member.User),
+		DefaultWeight: member.DefaultWeight,
+	}
+}
+
+func formatTimestamp(value time.Time) string {
+	return value.UTC().Format(time.RFC3339)
+}
+
+func formatOptionalTimestamp(value *time.Time) *string {
+	if value == nil {
+		return nil
+	}
+
+	formatted := formatTimestamp(*value)
+
+	return &formatted
+}
+
+// MapError translates group and person domain errors into HTTP responses.
+func MapError(ctx context.Context, err error) error {
+	var balanceErr *groupservice.BalanceNotSettledError
+
+	switch {
+	case errors.As(err, &balanceErr):
+		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "balance_not_settled: "+balanceErr.Detail)
+	case errors.Is(err, domaingroup.ErrGroupNotFound),
+		errors.Is(err, domaingroup.ErrNotMember):
+		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "group not found")
+	case errors.Is(err, domaingroup.ErrMemberNotFound):
+		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "group member not found")
+	case errors.Is(err, domaingroup.ErrInviteNotFound):
+		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "invite not found")
+	case errors.Is(err, domainuser.ErrUserNotFound):
+		return sharedapi.NotFound(sharedapi.ErrorKeyNotFound, "person not found")
+	case errors.Is(err, domaingroup.ErrAlreadyMember):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "person is already a member of this group")
+	case errors.Is(err, domaingroup.ErrInvalidName):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidName, "name must be between 1 and 80 characters")
+	case errors.Is(err, domaingroup.ErrInvalidKind):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "kind must be one of home, trip, couple, other")
+	case errors.Is(err, domaingroup.ErrInvalidCurrency):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidCurrency, "default_currency must be three uppercase letters")
+	case errors.Is(err, domaingroup.ErrInvalidWeight):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "weight must be a positive whole number")
+	case errors.Is(err, domaingroup.ErrInvalidMember):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "default_weights must name current members once with positive weights")
+	case errors.Is(err, domainperson.ErrInvalidName):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidName, "name must be between 1 and 80 characters")
+	case errors.Is(err, domainperson.ErrInvalidEmail):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidEmail, "email must be a valid email address")
+	case errors.Is(err, domaingroup.ErrClaimNotAllowed):
+		return sharedapi.UnprocessableEntity(sharedapi.ErrorKeyInvalidRequest, "that person cannot be claimed: only a name-only placeholder in this group can be claimed")
+	case errors.Is(err, domaingroup.ErrClaimAlreadyMember):
+		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "you are already a member of this group, so there is no placeholder to claim")
+	case errors.Is(err, domaingroup.ErrClaimExpenseConflict):
+		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "you and that placeholder both appear in the same expense; resolve that expense before claiming")
+	case errors.Is(err, domaingroup.ErrBalanceNotSettled):
+		return sharedapi.Conflict(sharedapi.ErrorKeyInvalidRequest, "balance_not_settled: every member's balance in this group must be zero")
+	default:
+		return sharedapi.InternalError(ctx, err)
+	}
+}

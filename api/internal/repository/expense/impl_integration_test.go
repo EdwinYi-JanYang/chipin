@@ -1,0 +1,529 @@
+//go:build integration
+// +build integration
+
+package expense_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/jackc/pgx/v5/pgxpool"
+	domainactivity "github.com/pl3lee/chipin/api/internal/domain/activity"
+	domaincategory "github.com/pl3lee/chipin/api/internal/domain/category"
+	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
+	domainmoney "github.com/pl3lee/chipin/api/internal/domain/money"
+	domainsplit "github.com/pl3lee/chipin/api/internal/domain/split"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	activityrepo "github.com/pl3lee/chipin/api/internal/repository/activity"
+	repositorydb "github.com/pl3lee/chipin/api/internal/repository/db"
+	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
+	expenserepo "github.com/pl3lee/chipin/api/internal/repository/expense"
+	testpostgres "github.com/pl3lee/chipin/api/internal/testutil/postgres"
+	"github.com/stretchr/testify/require"
+)
+
+type fixture struct {
+	pool       *pgxpool.Pool
+	queries    *sqlc.Queries
+	repository *expenserepo.ExpenseRepositoryImpl
+	alex       domainuser.User
+	sam        domainuser.User
+	grandma    domainuser.User
+	groupID    uuid.UUID
+	now        time.Time
+}
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+
+	pool := testpostgres.NewPool(t)
+	queries := sqlc.New(pool)
+	transactor := repositorydb.NewPgxTransactor(pool)
+	activities := activityrepo.NewActivityRepository(queries, transactor)
+	repository := expenserepo.NewExpenseRepository(queries, transactor, activities)
+	now := time.Date(2026, time.November, 20, 10, 0, 0, 0, time.UTC)
+
+	alex := createUser(t, queries, "Alex Rivera", "alex@example.com", now)
+	sam := createUser(t, queries, "Sam Chen", "sam@example.com", now)
+	grandma := createUser(t, queries, "Grandma", "", now)
+
+	groupID := mustV7(t)
+	_, err := queries.CreateGroup(context.Background(), sqlc.CreateGroupParams{
+		ID:              pgtypeUUID(groupID),
+		Name:            "Home",
+		Kind:            "home",
+		DefaultCurrency: "USD",
+		SimplifyDebts:   true,
+		InviteToken:     "invite-" + groupID.String(),
+		CreatedByUserID: pgtypeUUID(alex.ID),
+		CreatedAt:       pgtypeTimestamptz(now),
+		UpdatedAt:       pgtypeTimestamptz(now),
+	})
+	require.NoError(t, err)
+	for _, person := range []domainuser.User{alex, sam} {
+		_, err := queries.AddGroupMember(context.Background(), sqlc.AddGroupMemberParams{
+			GroupID:  pgtypeUUID(groupID),
+			UserID:   pgtypeUUID(person.ID),
+			JoinedAt: pgtypeTimestamptz(now),
+		})
+		require.NoError(t, err)
+	}
+
+	return &fixture{pool: pool, queries: queries, repository: repository, alex: alex, sam: sam, grandma: grandma, groupID: groupID, now: now}
+}
+
+func createUser(t *testing.T, queries *sqlc.Queries, name, email string, now time.Time) domainuser.User {
+	t.Helper()
+
+	id := mustV7(t)
+	subject := ""
+	if email != "" {
+		subject = "google-" + id.String()
+	}
+	_, err := queries.CreateUser(context.Background(), sqlc.CreateUserParams{
+		ID:              pgtypeUUID(id),
+		Email:           pgtypeText(email),
+		GoogleSubject:   pgtypeText(subject),
+		Name:            name,
+		DefaultCurrency: "USD",
+		CreatedAt:       pgtypeTimestamptz(now),
+		UpdatedAt:       pgtypeTimestamptz(now),
+	})
+	require.NoError(t, err)
+
+	return domainuser.User{ID: id, Email: email, GoogleSubject: subject, Name: name, DefaultCurrency: "USD"}
+}
+
+func (f *fixture) groupExpense(t *testing.T, date time.Time, total int64, paidBy domainuser.User) domainexpense.Expense {
+	t.Helper()
+
+	half := total / 2
+	return domainexpense.Expense{
+		ID:          mustV7(t),
+		Kind:        domainexpense.KindExpense,
+		GroupID:     f.groupID,
+		Description: "Dinner at Lupa",
+		Category:    domaincategory.Dining,
+		Currency:    domainmoney.Currency("USD"),
+		TotalMinor:  total,
+		SplitMethod: domainsplit.MethodEqual,
+		Date:        date,
+		Notes:       "with friends",
+		Payers: []domainexpense.Payer{{
+			Person:    paidBy,
+			PaidMinor: total,
+		}},
+		Shares: []domainexpense.Share{
+			{Person: f.alex, OwedMinor: total - half},
+			{Person: f.sam, OwedMinor: half},
+		},
+		CreatedBy: f.alex,
+		UpdatedBy: f.alex,
+		CreatedAt: f.now,
+		UpdatedAt: f.now,
+	}
+}
+
+func (f *fixture) createActivity(t *testing.T, kind domainactivity.Kind, expense domainexpense.Expense, actor domainuser.User, groupID uuid.UUID, recipients []uuid.UUID) domainactivity.NewActivity {
+	t.Helper()
+
+	total := expense.TotalMinor
+
+	return domainactivity.NewActivity{
+		ID:          mustV7(t),
+		ActorUserID: actor.ID,
+		Kind:        kind,
+		GroupID:     groupID,
+		ExpenseID:   expense.ID,
+		Payload: domainactivity.Payload{
+			ExpenseDescription: expense.Description,
+			TotalMinor:         &total,
+			Currency:           expense.Currency.String(),
+		},
+		Recipients: recipients,
+		CreatedAt:  f.now,
+	}
+}
+
+func TestCreateGroupExpense(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.groupExpense(t, f.now, 8420, f.alex)
+
+	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+
+	require.Equal(t, input.ID, created.ID)
+	require.Equal(t, "Home", created.GroupName)
+	require.Equal(t, int64(8420-4210), created.MyEffectMinor)
+	require.Equal(t, 0, created.CommentCount)
+	require.Equal(t, "Alex Rivera", created.CreatedBy.Name)
+	require.Len(t, created.Payers, 1)
+	require.Len(t, created.Shares, 2)
+	require.Equal(t, []shareView{{f.alex.ID, 4210, ""}, {f.sam.ID, 4210, ""}}, viewShares(created.Shares))
+
+	samView, err := f.repository.GetExpense(ctx, domainexpense.GetInput{ActorUserID: f.sam.ID, ExpenseID: input.ID})
+	require.NoError(t, err)
+	require.Equal(t, int64(-4210), samView.MyEffectMinor)
+	require.Equal(t, "Sam Chen", samView.Shares[1].Person.Name)
+
+	_, err = f.repository.GetExpense(ctx, domainexpense.GetInput{ActorUserID: f.grandma.ID, ExpenseID: input.ID})
+	require.ErrorIs(t, err, domainexpense.ErrExpenseNotFound)
+}
+
+func TestCreateDirectExpenseBefriendsPeople(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.groupExpense(t, f.now, 2000, f.alex)
+	input.GroupID = uuid.Nil
+	input.Payers[0].Person = f.alex
+	input.Shares = []domainexpense.Share{{Person: f.alex, OwedMinor: 1000}, {Person: f.grandma, OwedMinor: 1000}}
+
+	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, uuid.Nil, []uuid.UUID{f.grandma.ID}))
+	require.NoError(t, err)
+	require.Equal(t, uuid.Nil, created.GroupID)
+	require.Equal(t, "", created.GroupName)
+
+	var friends int
+	require.NoError(t, f.pool.QueryRow(ctx,
+		"SELECT count(*) FROM friendships WHERE user_low_id = LEAST($1::uuid, $2::uuid) AND user_high_id = GREATEST($1::uuid, $2::uuid)",
+		f.alex.ID, f.grandma.ID,
+	).Scan(&friends))
+	require.Equal(t, 1, friends)
+
+	_, err = f.repository.GetExpense(ctx, domainexpense.GetInput{ActorUserID: f.grandma.ID, ExpenseID: input.ID})
+	require.NoError(t, err)
+	_, err = f.repository.GetExpense(ctx, domainexpense.GetInput{ActorUserID: f.sam.ID, ExpenseID: input.ID})
+	require.ErrorIs(t, err, domainexpense.ErrExpenseNotFound)
+}
+
+func TestListExpensesFiltersAndCursor(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	older := f.groupExpense(t, time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC), 3000, f.alex)
+	older.Description = "Uber ride"
+	older.Category = domaincategory.Taxi
+	middle := f.groupExpense(t, time.Date(2026, time.November, 10, 0, 0, 0, 0, time.UTC), 4000, f.sam)
+	middle.Description = "Groceries"
+	middle.Category = domaincategory.Groceries
+	newest := f.groupExpense(t, time.Date(2026, time.November, 20, 0, 0, 0, 0, time.UTC), 5000, f.sam)
+	newest.Description = "Sushi dinner"
+	newest.Category = domaincategory.Dining
+	direct := f.groupExpense(t, time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), 1000, f.alex)
+	direct.GroupID = uuid.Nil
+	direct.Description = "Coffee"
+	direct.Category = domaincategory.Coffee
+	direct.Shares = []domainexpense.Share{{Person: f.alex, OwedMinor: 500}, {Person: f.grandma, OwedMinor: 500}}
+
+	for _, input := range []domainexpense.Expense{older, middle, newest, direct} {
+		groupID := input.GroupID
+		record := f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, groupID, []uuid.UUID{f.sam.ID})
+		_, err := f.repository.CreateExpense(ctx, input, record)
+		require.NoError(t, err)
+	}
+	_, err := f.repository.CreateComment(ctx, domainexpense.NewComment{
+		ID: mustV7(t), ExpenseID: newest.ID, AuthorID: f.sam.ID, Body: "thanks!", CreatedAt: f.now,
+	}, f.createActivity(t, domainactivity.KindCommentAdded, newest, f.sam, f.groupID, []uuid.UUID{f.alex.ID}))
+	require.NoError(t, err)
+
+	page, err := f.repository.ListExpenses(ctx, domainexpense.ListQuery{ActorUserID: f.alex.ID, Limit: 2})
+	require.NoError(t, err)
+	require.Len(t, page.Expenses, 2)
+	require.Equal(t, []string{"Sushi dinner", "Coffee"}, []string{page.Expenses[0].Description, page.Expenses[1].Description})
+	require.NotNil(t, page.NextCursor)
+	require.Equal(t, 1, page.Expenses[0].CommentCount)
+
+	nextPage, err := f.repository.ListExpenses(ctx, domainexpense.ListQuery{ActorUserID: f.alex.ID, Limit: 2, Cursor: page.NextCursor})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Groceries", "Uber ride"}, []string{nextPage.Expenses[0].Description, nextPage.Expenses[1].Description})
+	require.Nil(t, nextPage.NextCursor)
+
+	byCategory, err := f.repository.ListExpenses(ctx, domainexpense.ListQuery{ActorUserID: f.alex.ID, Category: domaincategory.Dining, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, byCategory.Expenses, 1)
+	require.Equal(t, "Sushi dinner", byCategory.Expenses[0].Description)
+
+	bySearch, err := f.repository.ListExpenses(ctx, domainexpense.ListQuery{ActorUserID: f.alex.ID, Search: "groc", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, bySearch.Expenses, 1)
+	require.Equal(t, "Groceries", bySearch.Expenses[0].Description)
+
+	byPerson, err := f.repository.ListExpenses(ctx, domainexpense.ListQuery{ActorUserID: f.alex.ID, PersonID: f.grandma.ID, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, byPerson.Expenses, 1)
+	require.Equal(t, "Coffee", byPerson.Expenses[0].Description)
+
+	byGroup, err := f.repository.ListExpenses(ctx, domainexpense.ListQuery{ActorUserID: f.alex.ID, GroupID: f.groupID, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, byGroup.Expenses, 3)
+
+	byDates, err := f.repository.ListExpenses(ctx, domainexpense.ListQuery{
+		ActorUserID: f.alex.ID, Limit: 10,
+		FromDate: time.Date(2026, time.November, 5, 0, 0, 0, 0, time.UTC),
+		ToDate:   time.Date(2026, time.November, 16, 0, 0, 0, 0, time.UTC),
+	})
+	require.NoError(t, err)
+	require.Equal(t, []string{"Coffee", "Groceries"}, []string{byDates.Expenses[0].Description, byDates.Expenses[1].Description})
+}
+
+func TestUpdateExpenseReplacesRowsAndRecordsActivity(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.groupExpense(t, f.now, 8420, f.alex)
+	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+
+	updated := created
+	updated.Description = "Dinner at Lupa (split by percent)"
+	updated.TotalMinor = 10000
+	updated.SplitMethod = domainsplit.MethodPercent
+	updated.Payers = []domainexpense.Payer{{Person: f.sam, PaidMinor: 10000}}
+	updated.Shares = []domainexpense.Share{
+		{Person: f.alex, OwedMinor: 3000, Value: "30"},
+		{Person: f.sam, OwedMinor: 7000, Value: "70"},
+	}
+	updated.UpdatedBy = f.sam
+	updated.UpdatedAt = f.now.Add(time.Hour)
+	changed := domainexpense.ChangedFields(created, updated)
+	record := f.createActivity(t, domainactivity.KindExpenseUpdated, updated, f.sam, f.groupID, []uuid.UUID{f.alex.ID})
+	record.Payload.ChangedFields = changed
+
+	result, err := f.repository.UpdateExpense(ctx, updated, record)
+	require.NoError(t, err)
+	require.Equal(t, updated.Description, result.Description)
+	require.Equal(t, []shareView{{f.alex.ID, 3000, "30"}, {f.sam.ID, 7000, "70"}}, viewShares(result.Shares))
+	require.Equal(t, []payerView{{f.sam.ID, 10000}}, viewPayers(result.Payers))
+	require.Equal(t, int64(3000), result.MyEffectMinor)
+	require.Equal(t, "Sam Chen", result.UpdatedBy.Name)
+
+	activities := readActivities(t, f.pool, created.ID)
+	require.Len(t, activities, 2)
+	require.Equal(t, string(domainactivity.KindExpenseCreated), activities[0].Kind)
+	require.Equal(t, string(domainactivity.KindExpenseUpdated), activities[1].Kind)
+	require.Equal(t, []string{"description", "amount", "payers", "split"}, activities[1].ChangedFields)
+}
+
+func TestDeleteAndRestoreExpense(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.groupExpense(t, f.now, 8420, f.alex)
+	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+
+	deleted, err := f.repository.SetExpenseDeleted(ctx, domainexpense.Deletion{
+		ActorUserID: f.alex.ID, ExpenseID: created.ID, Deleted: true, DeletedAt: f.now.Add(time.Hour), UpdatedAt: f.now.Add(time.Hour),
+	}, f.createActivity(t, domainactivity.KindExpenseDeleted, created, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+	require.True(t, deleted.Deleted())
+
+	_, err = f.repository.GetExpense(ctx, domainexpense.GetInput{ActorUserID: f.alex.ID, ExpenseID: created.ID})
+	require.ErrorIs(t, err, domainexpense.ErrExpenseNotFound)
+
+	hidden, err := f.repository.GetExpense(ctx, domainexpense.GetInput{ActorUserID: f.alex.ID, ExpenseID: created.ID, IncludeDeleted: true})
+	require.NoError(t, err)
+	require.Equal(t, created.ID, hidden.ID)
+
+	restored, err := f.repository.SetExpenseDeleted(ctx, domainexpense.Deletion{
+		ActorUserID: f.alex.ID, ExpenseID: created.ID, Deleted: false, UpdatedAt: f.now.Add(2 * time.Hour),
+	}, f.createActivity(t, domainactivity.KindExpenseRestored, created, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+	require.False(t, restored.Deleted())
+
+	page, err := f.repository.ListExpenses(ctx, domainexpense.ListQuery{ActorUserID: f.alex.ID, IncludeDeleted: true, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, page.Expenses, 1)
+}
+
+func TestComments(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.groupExpense(t, f.now, 8420, f.alex)
+	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+
+	commentID := mustV7(t)
+	comment, err := f.repository.CreateComment(ctx, domainexpense.NewComment{
+		ID: commentID, ExpenseID: created.ID, AuthorID: f.sam.ID, Body: "I paid the tip", CreatedAt: f.now,
+	}, f.createActivity(t, domainactivity.KindCommentAdded, created, f.sam, f.groupID, []uuid.UUID{f.alex.ID}))
+	require.NoError(t, err)
+	require.Equal(t, "Sam Chen", comment.Author.Name)
+	require.Equal(t, "I paid the tip", comment.Body)
+
+	comments, err := f.repository.ListComments(ctx, created.ID)
+	require.NoError(t, err)
+	require.Equal(t, []domainexpense.Comment{comment}, comments)
+
+	withCount, err := f.repository.GetExpense(ctx, domainexpense.GetInput{ActorUserID: f.alex.ID, ExpenseID: created.ID})
+	require.NoError(t, err)
+	require.Equal(t, 1, withCount.CommentCount)
+
+	require.NoError(t, f.repository.DeleteComment(ctx, domainexpense.CommentDeletion{
+		ActorUserID: f.sam.ID, ExpenseID: created.ID, CommentID: commentID, DeletedAt: f.now.Add(time.Hour),
+	}))
+	comments, err = f.repository.ListComments(ctx, created.ID)
+	require.NoError(t, err)
+	require.Empty(t, comments)
+	_, err = f.repository.GetComment(ctx, created.ID, commentID)
+	require.ErrorIs(t, err, domainexpense.ErrCommentNotFound)
+}
+
+func TestCreateInstanceTx(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	template := f.groupExpense(t, f.now, 8420, f.alex)
+	created, err := f.repository.CreateExpense(ctx, template, f.createActivity(t, domainactivity.KindExpenseCreated, template, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+
+	scheduleID := mustV7(t)
+	_, err = f.queries.CreateRecurringSchedule(ctx, sqlc.CreateRecurringScheduleParams{
+		ID:                pgtypeUUID(scheduleID),
+		TemplateExpenseID: pgtypeUUID(created.ID),
+		Frequency:         "monthly",
+		NextDate:          time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC),
+		CreatedByUserID:   pgtypeUUID(f.alex.ID),
+		CreatedAt:         pgtypeTimestamptz(f.now),
+	})
+	require.NoError(t, err)
+
+	dueDate := time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC)
+	instance, err := f.repository.CreateInstanceTx(ctx, f.queries, domainexpense.Instance{
+		ID:                  mustV7(t),
+		TemplateExpenseID:   created.ID,
+		RecurringScheduleID: scheduleID,
+		ActorUserID:         f.alex.ID,
+		Date:                dueDate,
+		CreatedAt:           f.now.Add(24 * time.Hour),
+	})
+	require.NoError(t, err)
+	require.NotEqual(t, created.ID, instance.ID)
+	require.Equal(t, dueDate, instance.Date)
+	require.Equal(t, scheduleID, instance.RecurringScheduleID)
+	require.Equal(t, domainexpense.RepeatNone, instance.Repeat)
+	require.False(t, instance.HasReceipt())
+	require.Equal(t, viewPayers(created.Payers), viewPayers(instance.Payers))
+	require.Equal(t, viewShares(created.Shares), viewShares(instance.Shares))
+	require.Equal(t, "Alex Rivera", instance.CreatedBy.Name)
+}
+
+func TestListExpensesForActorByIDs(t *testing.T) {
+	t.Parallel()
+
+	f := newFixture(t)
+	ctx := context.Background()
+	input := f.groupExpense(t, f.now, 8420, f.alex)
+	created, err := f.repository.CreateExpense(ctx, input, f.createActivity(t, domainactivity.KindExpenseCreated, input, f.alex, f.groupID, []uuid.UUID{f.sam.ID}))
+	require.NoError(t, err)
+
+	expenses, err := f.repository.ListExpensesForActorByIDs(ctx, f.sam.ID, []uuid.UUID{created.ID})
+	require.NoError(t, err)
+	require.Len(t, expenses, 1)
+	require.Equal(t, created.ID, expenses[0].ID)
+	require.Len(t, expenses[0].Shares, 2)
+
+	hidden, err := f.repository.ListExpensesForActorByIDs(ctx, f.grandma.ID, []uuid.UUID{created.ID})
+	require.NoError(t, err)
+	require.Empty(t, hidden)
+}
+
+type activityRow struct {
+	Kind          string
+	ChangedFields []string
+	ViaAgent      bool
+}
+
+func readActivities(t *testing.T, pool *pgxpool.Pool, expenseID uuid.UUID) []activityRow {
+	t.Helper()
+
+	rows, err := pool.Query(context.Background(),
+		"SELECT kind, payload, via_agent FROM activities WHERE expense_id = $1 ORDER BY created_at, id", expenseID)
+	require.NoError(t, err)
+	defer rows.Close()
+
+	var activities []activityRow
+	for rows.Next() {
+		var kind string
+		var payload []byte
+		var viaAgent bool
+		require.NoError(t, rows.Scan(&kind, &payload, &viaAgent))
+		var decoded struct {
+			ChangedFields []string `json:"changed_fields"`
+		}
+		require.NoError(t, json.Unmarshal(payload, &decoded))
+		activities = append(activities, activityRow{Kind: kind, ChangedFields: decoded.ChangedFields, ViaAgent: viaAgent})
+	}
+	require.NoError(t, rows.Err())
+
+	return activities
+}
+
+func mustV7(t *testing.T) uuid.UUID {
+	t.Helper()
+
+	id, err := uuid.NewV7()
+	require.NoError(t, err)
+
+	return id
+}
+
+func pgtypeUUID(value uuid.UUID) pgtype.UUID {
+	return pgtype.UUID{Bytes: value, Valid: true}
+}
+
+func pgtypeText(value string) pgtype.Text {
+	if value == "" {
+		return pgtype.Text{}
+	}
+
+	return pgtype.Text{String: value, Valid: true}
+}
+
+func pgtypeTimestamptz(value time.Time) pgtype.Timestamptz {
+	return pgtype.Timestamptz{Time: value, Valid: true}
+}
+
+type shareView struct {
+	PersonID  uuid.UUID
+	OwedMinor int64
+	Value     string
+}
+
+func viewShares(shares []domainexpense.Share) []shareView {
+	out := make([]shareView, 0, len(shares))
+	for _, share := range shares {
+		out = append(out, shareView{PersonID: share.Person.ID, OwedMinor: share.OwedMinor, Value: share.Value})
+	}
+
+	return out
+}
+
+type payerView struct {
+	PersonID  uuid.UUID
+	PaidMinor int64
+}
+
+func viewPayers(payers []domainexpense.Payer) []payerView {
+	out := make([]payerView, 0, len(payers))
+	for _, payer := range payers {
+		out = append(out, payerView{PersonID: payer.Person.ID, PaidMinor: payer.PaidMinor})
+	}
+
+	return out
+}

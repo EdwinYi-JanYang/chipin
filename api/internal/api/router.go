@@ -8,13 +8,29 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
 	"github.com/go-chi/chi/v5"
+	activityapi "github.com/pl3lee/chipin/api/internal/api/activity"
 	agentauthapi "github.com/pl3lee/chipin/api/internal/api/agent_auth"
 	apikeyapi "github.com/pl3lee/chipin/api/internal/api/api_key"
 	authapi "github.com/pl3lee/chipin/api/internal/api/auth"
+	balancesapi "github.com/pl3lee/chipin/api/internal/api/balances"
+	categoriesapi "github.com/pl3lee/chipin/api/internal/api/categories"
+	csvexchangeapi "github.com/pl3lee/chipin/api/internal/api/csvexchange"
+	expensesapi "github.com/pl3lee/chipin/api/internal/api/expenses"
+	friendsapi "github.com/pl3lee/chipin/api/internal/api/friends"
+	fxapi "github.com/pl3lee/chipin/api/internal/api/fx"
+	groupsapi "github.com/pl3lee/chipin/api/internal/api/groups"
 	healthapi "github.com/pl3lee/chipin/api/internal/api/health"
+	insightsapi "github.com/pl3lee/chipin/api/internal/api/insights"
+	invitesapi "github.com/pl3lee/chipin/api/internal/api/invites"
+	mcpapi "github.com/pl3lee/chipin/api/internal/api/mcp"
 	meapi "github.com/pl3lee/chipin/api/internal/api/me"
+	paymentsapi "github.com/pl3lee/chipin/api/internal/api/payments"
+	peopleapi "github.com/pl3lee/chipin/api/internal/api/people"
+	recurringapi "github.com/pl3lee/chipin/api/internal/api/recurring"
+	remindersapi "github.com/pl3lee/chipin/api/internal/api/reminders"
 	sharedapi "github.com/pl3lee/chipin/api/internal/api/shared"
 	"github.com/pl3lee/chipin/api/internal/config"
+	mcpserver "github.com/pl3lee/chipin/api/internal/mcp"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
@@ -23,6 +39,19 @@ import (
 type Dependencies struct {
 	AuthService      sharedapi.AuthService
 	AgentAuthService sharedapi.AgentAuthService
+	PeopleService    peopleapi.Service
+	FriendsService   friendsapi.Service
+	GroupService     groupsapi.Service
+	InviteService    invitesapi.Service
+	ActivityService  activityapi.Service
+	ReminderService  remindersapi.Service
+	BalanceService   balancesapi.Service
+	FXService        fxapi.Service
+	InsightsService  insightsapi.Service
+	ExpenseService   expensesapi.ExpenseService
+	PaymentService   paymentsapi.PaymentService
+	RecurringService recurringapi.RecurringService
+	CSVService       csvexchangeapi.Service
 	LocalSession     LocalSessionCreator
 }
 
@@ -35,6 +64,20 @@ func RegisterRoutes(api huma.API, cfg config.Config, deps Dependencies) {
 	apikeyapi.RegisterRoutes(api, deps.AuthService)
 	meapi.RegisterRoutes(api, deps.AuthService)
 	agentauthapi.RegisterRoutes(api, deps.AuthService, deps.AgentAuthService)
+	peopleapi.RegisterRoutes(api, deps.PeopleService, deps.AuthService)
+	friendsapi.RegisterRoutes(api, deps.FriendsService, deps.AuthService)
+	groupsapi.RegisterRoutes(api, deps.GroupService, deps.AuthService, cfg.PublicAppOrigin)
+	invitesapi.RegisterRoutes(api, deps.InviteService, deps.AuthService, cfg.PublicAppOrigin)
+	activityapi.RegisterRoutes(api, deps.ActivityService, deps.AuthService)
+	remindersapi.RegisterRoutes(api, deps.ReminderService, deps.AuthService)
+	balancesapi.RegisterRoutes(api, deps.BalanceService, deps.AuthService)
+	expensesapi.RegisterRoutes(api, deps.AuthService, deps.ExpenseService)
+	paymentsapi.RegisterRoutes(api, deps.AuthService, deps.PaymentService)
+	recurringapi.RegisterRoutes(api, deps.AuthService, deps.RecurringService)
+	categoriesapi.RegisterRoutes(api, deps.AuthService)
+	fxapi.RegisterRoutes(api, deps.FXService, deps.AuthService)
+	insightsapi.RegisterRoutes(api, deps.InsightsService, deps.AuthService)
+	csvexchangeapi.RegisterRoutes(api, deps.CSVService, deps.AuthService)
 	sharedapi.ApplyOpenAPIExamples(api)
 }
 
@@ -65,6 +108,14 @@ func New(cfg config.Config, deps Dependencies) http.Handler {
 	humaAPI := humachi.New(router, apiConfig)
 	RegisterRoutes(humaAPI, cfg, deps)
 	agentauthapi.RegisterAgentRoutes(router, agentauthapi.NewAgentHandler(deps.AgentAuthService, cfg.PublicAppOrigin, agentauthapi.SupportedScopes))
+	mcpapi.RegisterRoutes(router, deps.AuthService, mcpserver.Services{
+		People:   deps.FriendsService,
+		Groups:   deps.GroupService,
+		Balances: deps.BalanceService,
+		Expenses: deps.ExpenseService,
+		Payments: deps.PaymentService,
+		Activity: deps.ActivityService,
+	})
 	return router
 }
 

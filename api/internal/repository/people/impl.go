@@ -1,0 +1,183 @@
+package people
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
+)
+
+type PeopleRepositoryImpl struct {
+	queries *sqlc.Queries
+}
+
+func NewPeopleRepository(queries *sqlc.Queries) *PeopleRepositoryImpl {
+	return &PeopleRepositoryImpl{queries: queries}
+}
+
+// ListFriends returns every explicit friend sorted by name.
+func (r *PeopleRepositoryImpl) ListFriends(ctx context.Context, userID uuid.UUID) ([]domainuser.User, error) {
+	rows, err := r.queries.ListFriends(ctx, pgtypeUUID(userID))
+	if err != nil {
+		return nil, fmt.Errorf("list friends: %w", err)
+	}
+
+	friends := make([]domainuser.User, 0, len(rows))
+	for _, row := range rows {
+		friends = append(friends, toDomainPerson(row.ID, row.Email, row.GoogleSubject, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt))
+	}
+
+	return friends, nil
+}
+
+// SearchPeople returns friends and current co-members matching name or email.
+func (r *PeopleRepositoryImpl) SearchPeople(ctx context.Context, userID uuid.UUID, query string) ([]domainuser.User, error) {
+	rows, err := r.queries.SearchPeople(ctx, sqlc.SearchPeopleParams{
+		UserID: pgtypeUUID(userID),
+		Query:  query,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("search people: %w", err)
+	}
+
+	people := make([]domainuser.User, 0, len(rows))
+	for _, row := range rows {
+		people = append(people, toDomainPerson(row.ID, row.Email, row.GoogleSubject, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt))
+	}
+
+	return people, nil
+}
+
+// AddFriend inserts the canonical friendship pair, ignoring one that exists.
+func (r *PeopleRepositoryImpl) AddFriend(ctx context.Context, userAID, userBID uuid.UUID) error {
+	if err := r.queries.AddFriend(ctx, sqlc.AddFriendParams{
+		UserAID: pgtypeUUID(userAID),
+		UserBID: pgtypeUUID(userBID),
+	}); err != nil {
+		return fmt.Errorf("add friend: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteFriend removes the explicit friendship. Removing a friendship that does
+// not exist is a no-op.
+func (r *PeopleRepositoryImpl) DeleteFriend(ctx context.Context, userAID, userBID uuid.UUID) error {
+	if _, err := r.queries.DeleteFriend(ctx, sqlc.DeleteFriendParams{
+		UserAID: pgtypeUUID(userAID),
+		UserBID: pgtypeUUID(userBID),
+	}); err != nil {
+		return fmt.Errorf("delete friend: %w", err)
+	}
+
+	return nil
+}
+
+func (r *PeopleRepositoryImpl) IsFriend(ctx context.Context, userAID, userBID uuid.UUID) (bool, error) {
+	exists, err := r.queries.IsFriend(ctx, sqlc.IsFriendParams{
+		UserAID: pgtypeUUID(userAID),
+		UserBID: pgtypeUUID(userBID),
+	})
+	if err != nil {
+		return false, fmt.Errorf("is friend: %w", err)
+	}
+
+	return exists, nil
+}
+
+// IsKnownPerson reports whether the person is a friend or a current co-member.
+func (r *PeopleRepositoryImpl) IsKnownPerson(ctx context.Context, userID, personID uuid.UUID) (bool, error) {
+	known, err := r.queries.IsKnownPerson(ctx, sqlc.IsKnownPersonParams{
+		UserID:   pgtypeUUID(userID),
+		PersonID: pgtypeUUID(personID),
+	})
+	if err != nil {
+		return false, fmt.Errorf("is known person: %w", err)
+	}
+
+	return known, nil
+}
+
+func (r *PeopleRepositoryImpl) CreatePerson(ctx context.Context, person domainuser.User) (domainuser.User, error) {
+	row, err := r.queries.CreateUser(ctx, sqlc.CreateUserParams{
+		ID:              pgtypeUUID(person.ID),
+		GoogleSubject:   pgtypeText(person.GoogleSubject),
+		Email:           pgtypeText(person.NormalizedEmail()),
+		Name:            person.NormalizedName(),
+		AvatarUrl:       person.AvatarURL,
+		DefaultCurrency: person.NormalizedDefaultCurrency(),
+		CreatedByUserID: pgtypeUUID(person.CreatedByUserID),
+		CreatedAt:       pgtypeTimestamptz(person.CreatedAt),
+		UpdatedAt:       pgtypeTimestamptz(person.UpdatedAt),
+	})
+	if err != nil {
+		if isUniqueViolation(err) {
+			return domainuser.User{}, fmt.Errorf("create person: %w", domainuser.ErrUserAlreadyExists)
+		}
+
+		return domainuser.User{}, fmt.Errorf("create person: %w", err)
+	}
+
+	return toDomainPerson(row.ID, row.Email, row.GoogleSubject, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt), nil
+}
+
+// FindPersonByEmail resolves a person by their normalized email.
+func (r *PeopleRepositoryImpl) FindPersonByEmail(ctx context.Context, email string) (domainuser.User, error) {
+	row, err := r.queries.GetUserByEmail(ctx, pgtypeText(email))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domainuser.User{}, fmt.Errorf("find person by email: %w", domainuser.ErrUserNotFound)
+		}
+
+		return domainuser.User{}, fmt.Errorf("find person by email: %w", err)
+	}
+
+	return toDomainPerson(row.ID, row.Email, row.GoogleSubject, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt), nil
+}
+
+func (r *PeopleRepositoryImpl) GetPerson(ctx context.Context, personID uuid.UUID) (domainuser.User, error) {
+	row, err := r.queries.GetUserByID(ctx, pgtypeUUID(personID))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domainuser.User{}, fmt.Errorf("get person: %w", domainuser.ErrUserNotFound)
+		}
+
+		return domainuser.User{}, fmt.Errorf("get person: %w", err)
+	}
+
+	return toDomainPerson(row.ID, row.Email, row.GoogleSubject, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt), nil
+}
+
+// UpdatePerson writes the full placeholder profile. Only a placeholder row can
+// be updated, so a long-lost placeholder cannot be renamed after signing in.
+func (r *PeopleRepositoryImpl) UpdatePerson(ctx context.Context, person domainuser.User) (domainuser.User, error) {
+	row, err := r.queries.UpdatePlaceholder(ctx, sqlc.UpdatePlaceholderParams{
+		ID:        pgtypeUUID(person.ID),
+		Name:      person.NormalizedName(),
+		Email:     pgtypeText(person.NormalizedEmail()),
+		UpdatedAt: pgtypeTimestamptz(person.UpdatedAt),
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domainuser.User{}, fmt.Errorf("update person: %w", domainuser.ErrUserNotFound)
+		}
+		if isUniqueViolation(err) {
+			return domainuser.User{}, fmt.Errorf("update person: %w", domainuser.ErrUserAlreadyExists)
+		}
+
+		return domainuser.User{}, fmt.Errorf("update person: %w", err)
+	}
+
+	return toDomainPerson(row.ID, row.Email, row.GoogleSubject, row.Name, row.AvatarUrl, row.DefaultCurrency, row.CreatedByUserID, row.CreatedAt, row.UpdatedAt), nil
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}

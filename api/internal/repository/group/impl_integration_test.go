@@ -1,0 +1,527 @@
+//go:build integration
+// +build integration
+
+package group
+
+import (
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	domainactivity "github.com/pl3lee/chipin/api/internal/domain/activity"
+	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	activityrepo "github.com/pl3lee/chipin/api/internal/repository/activity"
+	repositorydb "github.com/pl3lee/chipin/api/internal/repository/db"
+	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
+	testpostgres "github.com/pl3lee/chipin/api/internal/testutil/postgres"
+	"github.com/stretchr/testify/require"
+)
+
+var (
+	ownerID        = uuid.MustParse("0195df03-b401-7000-8000-000000070001")
+	aliceID        = uuid.MustParse("0195df03-b401-7000-8000-000000070002")
+	placeholderID  = uuid.MustParse("0195df03-b401-7000-8000-000000070003")
+	claimerID      = uuid.MustParse("0195df03-b401-7000-8000-000000070004")
+	otherID        = uuid.MustParse("0195df03-b401-7000-8000-000000070005")
+	groupID        = uuid.MustParse("0195df03-b401-7000-8000-000000070006")
+	expenseID      = uuid.MustParse("0195df03-b401-7000-8000-000000070007")
+	itemID         = uuid.MustParse("0195df03-b401-7000-8000-000000070008")
+	commentID      = uuid.MustParse("0195df03-b401-7000-8000-000000070009")
+	seedActivityID = uuid.MustParse("0195df03-b401-7000-8000-00000007000a")
+	now            = time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+)
+
+func newTestRepository(t *testing.T) (*GroupRepositoryImpl, *pgxpool.Pool) {
+	t.Helper()
+
+	pool := testpostgres.NewPool(t)
+	queries := sqlc.New(pool)
+	transactor := repositorydb.NewPgxTransactor(pool)
+	activityRepository := activityrepo.NewActivityRepository(queries, transactor)
+
+	return NewGroupRepository(queries, transactor, activityRepository), pool
+}
+
+func insertUser(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, name, email, googleSubject string) {
+	t.Helper()
+
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO users (id, email, google_subject, name, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, now(), now())
+	`, id, nullableString(email), nullableString(googleSubject), name)
+	require.NoError(t, err)
+}
+
+func insertGroupRow(t *testing.T, pool *pgxpool.Pool, id uuid.UUID, name, inviteToken string, creatorID uuid.UUID, createdAt time.Time, archivedAt *time.Time) {
+	t.Helper()
+
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO groups (id, name, kind, default_currency, invite_token, created_by_user_id, created_at, updated_at, archived_at)
+		VALUES ($1, $2, 'home', 'USD', $3, $4, $5, $5, $6)
+	`, id, name, inviteToken, creatorID, createdAt, archivedAt)
+	require.NoError(t, err)
+}
+
+func insertGroupMember(t *testing.T, pool *pgxpool.Pool, group, person uuid.UUID) {
+	t.Helper()
+
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO group_members (group_id, user_id, joined_at) VALUES ($1, $2, now())
+	`, group, person)
+	require.NoError(t, err)
+}
+
+func insertFriendship(t *testing.T, pool *pgxpool.Pool, first, second uuid.UUID) {
+	t.Helper()
+
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO friendships (user_low_id, user_high_id)
+		VALUES (LEAST($1::uuid, $2::uuid), GREATEST($1::uuid, $2::uuid))
+	`, first, second)
+	require.NoError(t, err)
+}
+
+func insertExpense(t *testing.T, pool *pgxpool.Pool, id, group uuid.UUID, description string, date time.Time, creatorID uuid.UUID) {
+	t.Helper()
+
+	_, err := pool.Exec(t.Context(), `
+		INSERT INTO expenses (id, group_id, kind, description, category, currency, total_minor, split_method, expense_date, created_by_user_id, updated_by_user_id, created_at, updated_at)
+		VALUES ($1, $2, 'expense', $3, 'general', 'USD', 1000, 'exact', $4, $5, $5, now(), now())
+	`, id, group, description, date, creatorID)
+	require.NoError(t, err)
+}
+
+func nullableString(value string) any {
+	if value == "" {
+		return nil
+	}
+
+	return value
+}
+
+func person(id uuid.UUID, name string) domainuser.User {
+	return domainuser.User{ID: id, Name: name}
+}
+
+func TestGroupRepositoryCreateGroup(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	insertUser(t, pool, aliceID, "Alice", "alice@example.com", "google-alice")
+	insertUser(t, pool, placeholderID, "Grandma", "", "")
+
+	created, err := repository.CreateGroup(t.Context(), domaingroup.Group{
+		ID: groupID, Name: "Flat", Kind: domaingroup.KindHome, DefaultCurrency: "USD",
+		SimplifyDebts: true, InviteToken: "invite-token", CreatedByUserID: ownerID,
+		CreatedAt: now, UpdatedAt: now,
+		Members: []domaingroup.Member{
+			{User: person(ownerID, "Owner")},
+			{User: person(aliceID, "Alice")},
+			{User: person(placeholderID, "Grandma")},
+		},
+	}, false)
+	require.NoError(t, err)
+	require.Equal(t, groupID, created.ID)
+	require.Equal(t, "invite-token", created.InviteToken)
+	require.Empty(t, cmp.Diff([]string{"Alice", "Grandma", "Owner"}, memberNames(created.Members)))
+
+	var friendshipCount int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM friendships").Scan(&friendshipCount))
+	require.Equal(t, 3, friendshipCount)
+
+	activity, err := activityrepo.NewActivityRepository(sqlc.New(pool), repositorydb.NewPgxTransactor(pool)).ListFeed(t.Context(), domainactivity.FeedQuery{UserID: ownerID, Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, activity.Items, 1)
+	require.Equal(t, domainactivity.KindGroupCreated, activity.Items[0].Kind)
+	require.Equal(t, "Flat", activity.Items[0].Payload.GroupName)
+	require.True(t, activity.Items[0].Read)
+
+	recipients, err := activityRecipients(t, pool, activity.Items[0].ID)
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff([]uuid.UUID{aliceID, ownerID, placeholderID}, recipients, cmpopts.SortSlices(func(a, b uuid.UUID) bool { return a.String() < b.String() })))
+}
+
+func TestGroupRepositoryListGroupsOrdering(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+
+	oldGroup := uuid.MustParse("0195df03-b401-7000-8000-000000070010")
+	recentGroup := uuid.MustParse("0195df03-b401-7000-8000-000000070011")
+	archivedGroup := uuid.MustParse("0195df03-b401-7000-8000-000000070012")
+	archivedAt := now
+	insertGroupRow(t, pool, oldGroup, "Old with expense", "token-old", ownerID, now.AddDate(0, 0, -3), nil)
+	insertGroupRow(t, pool, recentGroup, "Recent", "token-recent", ownerID, now.AddDate(0, 0, -1), nil)
+	insertGroupRow(t, pool, archivedGroup, "Archived", "token-archived", ownerID, now.AddDate(0, 0, -4), &archivedAt)
+	insertGroupMember(t, pool, oldGroup, ownerID)
+	insertGroupMember(t, pool, recentGroup, ownerID)
+	insertGroupMember(t, pool, archivedGroup, ownerID)
+	insertExpense(t, pool, expenseID, oldGroup, "Groceries", now, ownerID)
+
+	groups, err := repository.ListGroupsForUser(t.Context(), ownerID, false)
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff([]string{"Old with expense", "Recent"}, listGroupNames(groups)))
+
+	groups, err = repository.ListGroupsForUser(t.Context(), ownerID, true)
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff([]string{"Old with expense", "Recent", "Archived"}, listGroupNames(groups)))
+}
+
+func TestGroupRepositoryAddAndRemoveMember(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	insertUser(t, pool, aliceID, "Alice", "alice@example.com", "google-alice")
+
+	created, err := repository.CreateGroup(t.Context(), domaingroup.Group{
+		ID: groupID, Name: "Flat", Kind: domaingroup.KindHome, DefaultCurrency: "USD",
+		SimplifyDebts: true, InviteToken: "invite-token", CreatedByUserID: ownerID,
+		CreatedAt: now, UpdatedAt: now,
+		Members: []domaingroup.Member{{User: person(ownerID, "Owner")}},
+	}, false)
+	require.NoError(t, err)
+	require.Len(t, created.Members, 1)
+
+	withAlice, err := repository.AddMember(t.Context(), domaingroup.MemberAdd{
+		GroupID: groupID, Person: person(aliceID, "Alice"), ActorUserID: ownerID, JoinedAt: now,
+	})
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff([]string{"Alice", "Owner"}, memberNames(withAlice.Members)))
+
+	var friendCount int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM friendships").Scan(&friendCount))
+	require.Equal(t, 1, friendCount)
+
+	_, err = repository.AddMember(t.Context(), domaingroup.MemberAdd{
+		GroupID: groupID, Person: person(aliceID, "Alice"), ActorUserID: ownerID, JoinedAt: now,
+	})
+	require.ErrorIs(t, err, domaingroup.ErrAlreadyMember)
+
+	after, err := repository.RemoveMember(t.Context(), domaingroup.MemberRemove{
+		GroupID: groupID, Person: person(aliceID, "Alice"), ActorUserID: ownerID, RemovedAt: now,
+	})
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff([]string{"Owner"}, memberNames(after.Members)))
+
+	_, err = repository.RemoveMember(t.Context(), domaingroup.MemberRemove{
+		GroupID: groupID, Person: person(aliceID, "Alice"), ActorUserID: ownerID, RemovedAt: now,
+	})
+	require.ErrorIs(t, err, domaingroup.ErrMemberNotFound)
+
+	kind, recipients := latestActivity(t, pool, ownerID)
+	require.Equal(t, domainactivity.KindMemberRemoved, kind)
+	require.Empty(t, cmp.Diff([]uuid.UUID{ownerID}, recipients))
+}
+
+func TestGroupRepositoryJoin(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	insertUser(t, pool, claimerID, "Claimer", "claimer@example.com", "google-claimer")
+
+	_, err := repository.CreateGroup(t.Context(), domaingroup.Group{
+		ID: groupID, Name: "Flat", Kind: domaingroup.KindHome, DefaultCurrency: "USD",
+		SimplifyDebts: true, InviteToken: "invite-token", CreatedByUserID: ownerID,
+		CreatedAt: now, UpdatedAt: now,
+		Members: []domaingroup.Member{{User: person(ownerID, "Owner")}},
+	}, false)
+	require.NoError(t, err)
+
+	joined, err := repository.Join(t.Context(), domaingroup.Join{
+		GroupID: groupID, Person: person(claimerID, "Claimer"), ActorUserID: claimerID, JoinedAt: now,
+	})
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff([]string{"Claimer", "Owner"}, memberNames(joined.Members)))
+
+	kind, _ := latestActivity(t, pool, ownerID)
+	require.Equal(t, domainactivity.KindMemberJoined, kind)
+
+	again, err := repository.Join(t.Context(), domaingroup.Join{
+		GroupID: groupID, Person: person(claimerID, "Claimer"), ActorUserID: claimerID, JoinedAt: now,
+	})
+	require.NoError(t, err)
+	require.Len(t, again.Members, 2)
+
+	var activityCount int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM activities WHERE kind = 'member_joined'").Scan(&activityCount))
+	require.Equal(t, 1, activityCount)
+}
+
+func TestGroupRepositoryClaimPlaceholder(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	insertUser(t, pool, placeholderID, "Grandma", "", "")
+	insertUser(t, pool, claimerID, "Grandma Real", "grandma@example.com", "google-grandma")
+	insertUser(t, pool, otherID, "Other", "other@example.com", "google-other")
+	insertGroupRow(t, pool, groupID, "Flat", "invite-token", ownerID, now, nil)
+	insertGroupMember(t, pool, groupID, ownerID)
+	insertGroupMember(t, pool, groupID, placeholderID)
+	insertFriendship(t, pool, placeholderID, ownerID)
+	insertFriendship(t, pool, placeholderID, claimerID)
+	insertFriendship(t, pool, placeholderID, otherID)
+
+	insertExpense(t, pool, expenseID, groupID, "Groceries", now, ownerID)
+	_, err := pool.Exec(t.Context(), "INSERT INTO expense_payers (expense_id, user_id, paid_minor) VALUES ($1, $2, 1000)", expenseID, placeholderID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), "INSERT INTO expense_shares (expense_id, user_id, owed_minor) VALUES ($1, $2, 1000)", expenseID, ownerID)
+	require.NoError(t, err)
+	otherExpenseID := uuid.MustParse("0195df03-b401-7000-8000-00000007000b")
+	insertExpense(t, pool, otherExpenseID, groupID, "Placeholder share", now, ownerID)
+	_, err = pool.Exec(t.Context(), "INSERT INTO expense_shares (expense_id, user_id, owed_minor) VALUES ($1, $2, 500)", otherExpenseID, placeholderID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), "INSERT INTO expense_items (id, expense_id, position, name, amount_minor) VALUES ($1, $2, 0, 'Pasta', 1000)", itemID, expenseID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), "INSERT INTO expense_item_assignees (item_id, user_id) VALUES ($1, $2)", itemID, placeholderID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), "INSERT INTO expense_comments (id, expense_id, user_id, body) VALUES ($1, $2, $3, 'Bought it')", commentID, expenseID, placeholderID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), "UPDATE users SET created_by_user_id = $1 WHERE id = $2", placeholderID, otherID)
+	require.NoError(t, err)
+
+	_, err = pool.Exec(t.Context(), `
+		INSERT INTO activities (id, actor_user_id, kind, group_id, expense_id, payload, created_at)
+		VALUES ($1, $2, 'expense_created', $3, $4, '{"expense_description":"Groceries"}'::jsonb, $5)
+	`, seedActivityID, placeholderID, groupID, expenseID, now.Add(-time.Hour))
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), "INSERT INTO activity_recipients (activity_id, user_id, read_at) VALUES ($1, $2, now()), ($1, $3, NULL)", seedActivityID, placeholderID, ownerID)
+	require.NoError(t, err)
+
+	claimed, err := repository.ClaimPlaceholder(t.Context(), domaingroup.Claim{
+		GroupID: groupID, ClaimerID: claimerID, PlaceholderID: placeholderID,
+		ActorUserID: claimerID, ClaimedAt: now,
+	})
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff([]string{"Grandma Real", "Owner"}, memberNames(claimed.Members)))
+
+	var placeholderCount int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM users WHERE id = $1", placeholderID).Scan(&placeholderCount))
+	require.Zero(t, placeholderCount)
+
+	assertUserReference(t, pool, "SELECT user_id FROM expense_payers WHERE expense_id = $1", expenseID, claimerID)
+	assertUserReference(t, pool, "SELECT user_id FROM expense_shares WHERE expense_id = $1", otherExpenseID, claimerID)
+	assertUserReference(t, pool, "SELECT user_id FROM expense_comments WHERE id = $1", commentID, claimerID)
+	assertUserReference(t, pool, "SELECT user_id FROM expense_item_assignees WHERE item_id = $1", itemID, claimerID)
+	assertUserReference(t, pool, "SELECT actor_user_id FROM activities WHERE id = $1", seedActivityID, claimerID)
+	assertUserReference(t, pool, "SELECT created_by_user_id FROM users WHERE id = $1", otherID, claimerID)
+
+	var friends int
+	require.NoError(t, pool.QueryRow(t.Context(), `
+		SELECT count(*) FROM friendships
+		WHERE (user_low_id = LEAST($1::uuid, $2::uuid) AND user_high_id = GREATEST($1::uuid, $2::uuid))
+		   OR (user_low_id = LEAST($1::uuid, $3::uuid) AND user_high_id = GREATEST($1::uuid, $3::uuid))
+	`, claimerID, ownerID, otherID).Scan(&friends))
+	require.Equal(t, 2, friends)
+
+	var selfPairs int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM friendships WHERE user_low_id = user_high_id").Scan(&selfPairs))
+	require.Zero(t, selfPairs)
+
+	kind, recipients := latestActivity(t, pool, ownerID)
+	require.Equal(t, domainactivity.KindPlaceholderClaimed, kind)
+	require.Empty(t, cmp.Diff([]uuid.UUID{claimerID, ownerID}, recipients, cmpopts.SortSlices(func(a, b uuid.UUID) bool { return a.String() < b.String() })))
+
+	var subjectName string
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT payload ->> 'subject_person_name' FROM activities WHERE kind = 'placeholder_claimed'").Scan(&subjectName))
+	require.Equal(t, "Grandma", subjectName)
+
+	readAt, err := activityReadAt(t, pool, seedActivityID, claimerID)
+	require.NoError(t, err)
+	require.True(t, readAt.Valid)
+}
+
+func TestGroupRepositoryClaimPlaceholderRejectsClaimerAlreadyMember(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	insertUser(t, pool, placeholderID, "Grandma", "", "")
+	insertUser(t, pool, claimerID, "Grandma Real", "grandma@example.com", "google-grandma")
+	insertGroupRow(t, pool, groupID, "Flat", "invite-token", ownerID, now, nil)
+	insertGroupMember(t, pool, groupID, ownerID)
+	insertGroupMember(t, pool, groupID, placeholderID)
+	insertGroupMember(t, pool, groupID, claimerID)
+
+	_, err := repository.ClaimPlaceholder(t.Context(), domaingroup.Claim{
+		GroupID: groupID, ClaimerID: claimerID, PlaceholderID: placeholderID, ActorUserID: claimerID, ClaimedAt: now,
+	})
+	require.ErrorIs(t, err, domaingroup.ErrClaimAlreadyMember)
+
+	var placeholderCount int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM users WHERE id = $1", placeholderID).Scan(&placeholderCount))
+	require.Equal(t, 1, placeholderCount)
+}
+
+func TestGroupRepositoryClaimPlaceholderRejectsSharedExpense(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	insertUser(t, pool, placeholderID, "Grandma", "", "")
+	insertUser(t, pool, claimerID, "Grandma Real", "grandma@example.com", "google-grandma")
+	insertGroupRow(t, pool, groupID, "Flat", "invite-token", ownerID, now, nil)
+	insertGroupMember(t, pool, groupID, ownerID)
+	insertGroupMember(t, pool, groupID, placeholderID)
+	insertExpense(t, pool, expenseID, groupID, "Groceries", now, ownerID)
+	_, err := pool.Exec(t.Context(), "INSERT INTO expense_payers (expense_id, user_id, paid_minor) VALUES ($1, $2, 1000)", expenseID, placeholderID)
+	require.NoError(t, err)
+	_, err = pool.Exec(t.Context(), "INSERT INTO expense_shares (expense_id, user_id, owed_minor) VALUES ($1, $2, 1000)", expenseID, claimerID)
+	require.NoError(t, err)
+
+	_, err = repository.ClaimPlaceholder(t.Context(), domaingroup.Claim{
+		GroupID: groupID, ClaimerID: claimerID, PlaceholderID: placeholderID, ActorUserID: claimerID, ClaimedAt: now,
+	})
+	require.ErrorIs(t, err, domaingroup.ErrClaimExpenseConflict)
+
+	assertUserReference(t, pool, "SELECT user_id FROM expense_payers WHERE expense_id = $1", expenseID, placeholderID)
+	var placeholderCount int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM users WHERE id = $1", placeholderID).Scan(&placeholderCount))
+	require.Equal(t, 1, placeholderCount)
+}
+
+func TestGroupRepositoryClaimPlaceholderRequiresNameOnlyPlaceholder(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	withEmailID := uuid.MustParse("0195df03-b401-7000-8000-000000070020")
+	insertUser(t, pool, withEmailID, "Grandma", "grandma@example.com", "")
+	insertUser(t, pool, claimerID, "Grandma Real", "real-grandma@example.com", "google-grandma")
+	insertGroupRow(t, pool, groupID, "Flat", "invite-token", ownerID, now, nil)
+	insertGroupMember(t, pool, groupID, ownerID)
+	insertGroupMember(t, pool, groupID, withEmailID)
+
+	_, err := repository.ClaimPlaceholder(t.Context(), domaingroup.Claim{
+		GroupID: groupID, ClaimerID: claimerID, PlaceholderID: withEmailID, ActorUserID: claimerID, ClaimedAt: now,
+	})
+	require.ErrorIs(t, err, domaingroup.ErrClaimNotAllowed)
+}
+
+func TestGroupRepositoryArchiveAndRotateInvite(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	_, err := repository.CreateGroup(t.Context(), domaingroup.Group{
+		ID: groupID, Name: "Flat", Kind: domaingroup.KindHome, DefaultCurrency: "USD",
+		SimplifyDebts: true, InviteToken: "invite-token", CreatedByUserID: ownerID,
+		CreatedAt: now, UpdatedAt: now,
+		Members: []domaingroup.Member{{User: person(ownerID, "Owner")}},
+	}, false)
+	require.NoError(t, err)
+
+	archivedAt := now.Add(time.Hour)
+	archived, err := repository.SetArchived(t.Context(), domaingroup.ArchiveUpdate{
+		ID: groupID, ArchivedAt: &archivedAt, ActorUserID: ownerID, UpdatedAt: archivedAt,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, archived.ArchivedAt)
+	require.True(t, archived.ArchivedAt.Equal(archivedAt))
+
+	unarchived, err := repository.SetArchived(t.Context(), domaingroup.ArchiveUpdate{
+		ID: groupID, ArchivedAt: nil, ActorUserID: ownerID, UpdatedAt: archivedAt,
+	})
+	require.NoError(t, err)
+	require.Nil(t, unarchived.ArchivedAt)
+
+	rotated, err := repository.RotateInvite(t.Context(), domaingroup.RotateInvite{
+		GroupID: groupID, InviteToken: "rotated-token", ActorUserID: ownerID, UpdatedAt: archivedAt,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "rotated-token", rotated.InviteToken)
+
+	kind, _ := latestActivity(t, pool, ownerID)
+	require.Equal(t, domainactivity.KindGroupUpdated, kind)
+}
+
+func memberNames(members []domaingroup.Member) []string {
+	names := make([]string, 0, len(members))
+	for _, member := range members {
+		names = append(names, member.User.Name)
+	}
+
+	return names
+}
+
+func listGroupNames(groups []domaingroup.Group) []string {
+	names := make([]string, 0, len(groups))
+	for _, group := range groups {
+		names = append(names, group.Name)
+	}
+
+	return names
+}
+
+func latestActivity(t *testing.T, pool *pgxpool.Pool, recipientID uuid.UUID) (domainactivity.Kind, []uuid.UUID) {
+	t.Helper()
+
+	var activityID uuid.UUID
+	var kind string
+	require.NoError(t, pool.QueryRow(t.Context(), `
+		SELECT a.id, a.kind
+		FROM activities a
+		JOIN activity_recipients ar ON ar.activity_id = a.id
+		WHERE ar.user_id = $1
+		ORDER BY a.created_at DESC, a.id DESC
+		LIMIT 1
+	`, recipientID).Scan(&activityID, &kind))
+
+	recipients, err := activityRecipients(t, pool, activityID)
+	require.NoError(t, err)
+
+	return domainactivity.Kind(kind), recipients
+}
+
+func activityRecipients(t *testing.T, pool *pgxpool.Pool, activityID uuid.UUID) ([]uuid.UUID, error) {
+	t.Helper()
+
+	rows, err := pool.Query(t.Context(), "SELECT user_id FROM activity_recipients WHERE activity_id = $1", activityID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var recipients []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		recipients = append(recipients, id)
+	}
+
+	return recipients, rows.Err()
+}
+
+func assertUserReference(t *testing.T, pool *pgxpool.Pool, query string, arg uuid.UUID, want uuid.UUID) {
+	t.Helper()
+
+	var got uuid.UUID
+	require.NoError(t, pool.QueryRow(t.Context(), query, arg).Scan(&got))
+	require.Equal(t, want, got)
+}
+
+type readAtValue struct {
+	Valid bool
+}
+
+func activityReadAt(t *testing.T, pool *pgxpool.Pool, activityID, userID uuid.UUID) (readAtValue, error) {
+	t.Helper()
+
+	var readAt *time.Time
+	err := pool.QueryRow(t.Context(), "SELECT read_at FROM activity_recipients WHERE activity_id = $1 AND user_id = $2", activityID, userID).Scan(&readAt)
+	if err != nil {
+		return readAtValue{}, err
+	}
+
+	return readAtValue{Valid: readAt != nil}, nil
+}

@@ -1,0 +1,232 @@
+package csvexchange
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/uuid"
+	domaincategory "github.com/pl3lee/chipin/api/internal/domain/category"
+	domainexpense "github.com/pl3lee/chipin/api/internal/domain/expense"
+	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
+	domainsplit "github.com/pl3lee/chipin/api/internal/domain/split"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+)
+
+var (
+	testCtx     = context.Background()
+	testNow     = time.Date(2026, time.November, 26, 9, 30, 0, 0, time.UTC)
+	meID        = uuid.MustParse("0195df03-b401-7000-8000-00000000c001")
+	alexID      = uuid.MustParse("0195df03-b401-7000-8000-00000000c002")
+	grandmaID   = uuid.MustParse("0195df03-b401-7000-8000-00000000c003")
+	groupID     = uuid.MustParse("0195df03-b401-7000-8000-00000000c004")
+	expenseID   = uuid.MustParse("0195df03-b401-7000-8000-00000000c005")
+	paymentID   = uuid.MustParse("0195df03-b401-7000-8000-00000000c006")
+	activityID  = uuid.MustParse("0195df03-b401-7000-8000-00000000c007")
+	createdAt   = time.Date(2026, time.November, 20, 10, 0, 0, 0, time.UTC)
+	listExpense = time.Date(2026, time.November, 20, 0, 0, 0, 0, time.UTC)
+)
+
+func me() domainuser.User {
+	return domainuser.User{ID: meID, Name: "Dev User", Email: "dev@chipin.local", GoogleSubject: "local-bypass:dev@chipin.local"}
+}
+
+func alex() domainuser.User {
+	return domainuser.User{ID: alexID, Name: "Alex Chen", Email: "alex@example.com", GoogleSubject: "google-alex"}
+}
+
+func grandma() domainuser.User {
+	return domainuser.User{ID: grandmaID, Name: "Grandma", CreatedByUserID: meID}
+}
+
+func lisbonGroup() domaingroup.Group {
+	return domaingroup.Group{
+		ID:              groupID,
+		Name:            "Lisbon trip",
+		Kind:            domaingroup.KindTrip,
+		DefaultCurrency: "EUR",
+		SimplifyDebts:   true,
+		Members: []domaingroup.Member{
+			{User: me()},
+			{User: alex()},
+			{User: grandma()},
+		},
+	}
+}
+
+func newTestService(t *testing.T) (*ExchangeServiceImpl, *ExpenseRepositoryMock, *GroupServiceMock) {
+	t.Helper()
+
+	expenses := NewExpenseRepositoryMock(t)
+	groups := NewGroupServiceMock(t)
+	service := NewExchangeService(expenses, groups)
+	service.now = func() time.Time { return testNow }
+	ids := []uuid.UUID{expenseID, paymentID, activityID}
+	service.newID = func() (uuid.UUID, error) {
+		next := ids[0]
+		ids = ids[1:]
+
+		return next, nil
+	}
+
+	return service, expenses, groups
+}
+
+func expectGroup(t *testing.T, groups *GroupServiceMock, actor domainuser.User, group domaingroup.Group) {
+	t.Helper()
+
+	groups.EXPECT().GetGroup(mock.Anything, groupservice.GetGroupInput{UserID: actor.ID, GroupID: group.ID}).
+		Return(groupservice.GetGroupOutput{Group: group}, nil)
+}
+
+func sampleExpense() domainexpense.Expense {
+	return domainexpense.Expense{
+		ID:          expenseID,
+		Kind:        domainexpense.KindExpense,
+		GroupID:     groupID,
+		Description: "Dinner at Lupa",
+		Category:    domaincategory.Dining,
+		Currency:    "EUR",
+		TotalMinor:  6000,
+		SplitMethod: domainsplit.MethodEqual,
+		Date:        listExpense,
+		Payers: []domainexpense.Payer{
+			{Person: alex(), PaidMinor: 6000},
+		},
+		Shares: []domainexpense.Share{
+			{Person: me(), OwedMinor: 3000},
+			{Person: alex(), OwedMinor: 3000},
+		},
+		CreatedBy: alex(),
+		UpdatedBy: alex(),
+		CreatedAt: createdAt,
+		UpdatedAt: createdAt,
+	}
+}
+
+func samplePayment() domainexpense.Expense {
+	return domainexpense.Expense{
+		ID:          paymentID,
+		Kind:        domainexpense.KindPayment,
+		GroupID:     groupID,
+		Description: domainexpense.PaymentDescription,
+		Category:    domaincategory.Payment,
+		Currency:    "EUR",
+		TotalMinor:  2000,
+		SplitMethod: domainsplit.MethodExact,
+		Date:        listExpense.AddDate(0, 0, 1),
+		Payers: []domainexpense.Payer{
+			{Person: me(), PaidMinor: 2000},
+		},
+		Shares: []domainexpense.Share{
+			{Person: alex(), OwedMinor: 2000},
+		},
+		CreatedBy: me(),
+		UpdatedBy: me(),
+		CreatedAt: createdAt,
+		UpdatedAt: createdAt,
+	}
+}
+
+func TestExportGroup(t *testing.T) {
+	t.Parallel()
+
+	service, expenses, groups := newTestService(t)
+	expectGroup(t, groups, me(), lisbonGroup())
+	expenses.EXPECT().ListExpenses(mock.Anything, domainexpense.ListQuery{
+		ActorUserID: meID,
+		GroupID:     groupID,
+		Limit:       exportPageSize,
+	}).Return(domainexpense.Page{Expenses: []domainexpense.Expense{samplePayment(), sampleExpense()}}, nil)
+
+	exported, err := service.Export(testCtx, ExportInput{Actor: me(), GroupID: groupID})
+	require.NoError(t, err)
+
+	want := ExportOutput{
+		Filename: "chipin-lisbon-trip-2026-11-26.csv",
+		Content: []byte("Date,Description,Category,Cost,Currency,Alex Chen,Dev User\n" +
+			"2026-11-20,Dinner at Lupa,Dining,60.00,EUR,30.00,-30.00\n" +
+			"2026-11-21,Payment,Payment,20.00,EUR,-20.00,20.00\n"),
+	}
+	if diff := cmp.Diff(want, exported); diff != "" {
+		t.Errorf("Export() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestExportAllPagesThroughEveryEntry(t *testing.T) {
+	t.Parallel()
+
+	service, expenses, _ := newTestService(t)
+	older := sampleExpense()
+	older.ID = uuid.MustParse("0195df03-b401-7000-8000-00000000c0aa")
+	older.Date = listExpense.AddDate(0, 0, -3)
+	newer := samplePayment()
+	expenses.EXPECT().ListExpenses(mock.Anything, domainexpense.ListQuery{
+		ActorUserID: meID,
+		Limit:       exportPageSize,
+	}).Return(domainexpense.Page{Expenses: []domainexpense.Expense{newer}, NextCursor: &domainexpense.Cursor{ID: newer.ID}}, nil)
+	expenses.EXPECT().ListExpenses(mock.Anything, domainexpense.ListQuery{
+		ActorUserID: meID,
+		Limit:       exportPageSize,
+		Cursor:      &domainexpense.Cursor{ID: newer.ID},
+	}).Return(domainexpense.Page{Expenses: []domainexpense.Expense{older}}, nil)
+
+	exported, err := service.Export(testCtx, ExportInput{Actor: me()})
+	require.NoError(t, err)
+
+	want := ExportOutput{
+		Filename: "chipin-all-2026-11-26.csv",
+		Content: []byte("Date,Description,Category,Cost,Currency,Alex Chen,Dev User\n" +
+			"2026-11-17,Dinner at Lupa,Dining,60.00,EUR,30.00,-30.00\n" +
+			"2026-11-21,Payment,Payment,20.00,EUR,-20.00,20.00\n"),
+	}
+	if diff := cmp.Diff(want, exported); diff != "" {
+		t.Errorf("Export() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestExportEmptyGroupWritesMemberColumns(t *testing.T) {
+	t.Parallel()
+
+	service, expenses, groups := newTestService(t)
+	expectGroup(t, groups, me(), lisbonGroup())
+	expenses.EXPECT().ListExpenses(mock.Anything, mock.Anything).
+		Return(domainexpense.Page{Expenses: []domainexpense.Expense{}}, nil)
+
+	exported, err := service.Export(testCtx, ExportInput{Actor: me(), GroupID: groupID})
+	require.NoError(t, err)
+
+	want := ExportOutput{
+		Filename: "chipin-lisbon-trip-2026-11-26.csv",
+		Content:  []byte("Date,Description,Category,Cost,Currency,Alex Chen,Dev User,Grandma\n"),
+	}
+	if diff := cmp.Diff(want, exported); diff != "" {
+		t.Errorf("Export() mismatch (-want +got):\n%s", diff)
+	}
+}
+
+func TestExportNothingToExport(t *testing.T) {
+	t.Parallel()
+
+	service, expenses, _ := newTestService(t)
+	expenses.EXPECT().ListExpenses(mock.Anything, mock.Anything).
+		Return(domainexpense.Page{Expenses: []domainexpense.Expense{}}, nil)
+
+	_, err := service.Export(testCtx, ExportInput{Actor: me()})
+	require.ErrorIs(t, err, ErrNothingToExport)
+}
+
+func TestExportMissingGroup(t *testing.T) {
+	t.Parallel()
+
+	service, _, groups := newTestService(t)
+	groups.EXPECT().GetGroup(mock.Anything, groupservice.GetGroupInput{UserID: meID, GroupID: groupID}).
+		Return(groupservice.GetGroupOutput{}, domaingroup.ErrGroupNotFound)
+
+	_, err := service.Export(testCtx, ExportInput{Actor: me(), GroupID: groupID})
+	require.ErrorIs(t, err, domaingroup.ErrGroupNotFound)
+}

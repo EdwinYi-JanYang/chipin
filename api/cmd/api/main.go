@@ -13,16 +13,32 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/pl3lee/chipin/api/internal/api"
 	"github.com/pl3lee/chipin/api/internal/config"
+	fxgateway "github.com/pl3lee/chipin/api/internal/gateway/fx"
 	ratelimitgateway "github.com/pl3lee/chipin/api/internal/gateway/ratelimit"
+	receiptstore "github.com/pl3lee/chipin/api/internal/gateway/receiptstore"
 	"github.com/pl3lee/chipin/api/internal/observability"
+	activityrepo "github.com/pl3lee/chipin/api/internal/repository/activity"
 	agentauthrepo "github.com/pl3lee/chipin/api/internal/repository/agent_auth"
 	apikeyrepo "github.com/pl3lee/chipin/api/internal/repository/api_key"
 	repositorydb "github.com/pl3lee/chipin/api/internal/repository/db"
 	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
+	expenserepo "github.com/pl3lee/chipin/api/internal/repository/expense"
+	grouprepo "github.com/pl3lee/chipin/api/internal/repository/group"
+	ledgerentriesrepo "github.com/pl3lee/chipin/api/internal/repository/ledgerentries"
+	peoplerepo "github.com/pl3lee/chipin/api/internal/repository/people"
+	recurringrepo "github.com/pl3lee/chipin/api/internal/repository/recurring"
 	sessionrepo "github.com/pl3lee/chipin/api/internal/repository/session"
 	userrepo "github.com/pl3lee/chipin/api/internal/repository/user"
+	activityservice "github.com/pl3lee/chipin/api/internal/service/activity"
 	agentauthservice "github.com/pl3lee/chipin/api/internal/service/agent_auth"
 	authservice "github.com/pl3lee/chipin/api/internal/service/auth"
+	balanceservice "github.com/pl3lee/chipin/api/internal/service/balance"
+	csvexchangeservice "github.com/pl3lee/chipin/api/internal/service/csvexchange"
+	expenseservice "github.com/pl3lee/chipin/api/internal/service/expense"
+	groupservice "github.com/pl3lee/chipin/api/internal/service/group"
+	insightsservice "github.com/pl3lee/chipin/api/internal/service/insights"
+	peopleservice "github.com/pl3lee/chipin/api/internal/service/people"
+	recurringservice "github.com/pl3lee/chipin/api/internal/service/recurring"
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 )
@@ -113,9 +129,41 @@ func run(ctx context.Context, cfg config.Config) error {
 		cfg.AgentAuthRegistrationTTL,
 	)
 
+	activityRepository := activityrepo.NewActivityRepository(queries, transactor)
+	peopleRepository := peoplerepo.NewPeopleRepository(queries)
+	groupRepository := grouprepo.NewGroupRepository(queries, transactor, activityRepository)
+	ledgerEntryRepository := ledgerentriesrepo.NewLedgerEntryRepository(queries)
+	fxGateway := fxgateway.NewFXGateway(cfg.FXBaseURL, redisClient, nil)
+	balanceService := balanceservice.NewBalanceService(ledgerEntryRepository, fxGateway)
+	insightsService := insightsservice.NewInsightsService(ledgerEntryRepository, fxGateway)
+	peopleService := peopleservice.NewPeopleService(peopleRepository, groupRepository, activityRepository, balanceService)
+	groupService := groupservice.NewGroupService(groupRepository, peopleRepository, balanceService)
+	activityService := activityservice.NewActivityService(activityRepository)
+	expenseRepository := expenserepo.NewExpenseRepository(queries, transactor, activityRepository)
+	recurringRepository := recurringrepo.NewRecurringRepository(queries, transactor, expenseRepository)
+	expenseService := expenseservice.NewExpenseService(expenseRepository, recurringRepository, receiptstore.NewReceiptStore(cfg.UploadDir))
+	recurringService := recurringservice.NewRecurringService(recurringRepository)
+	exchangeService := csvexchangeservice.NewExchangeService(expenseRepository, groupService)
+	workerCtx, stopWorkers := context.WithCancel(ctx)
+	defer stopWorkers()
+	go recurringService.Run(workerCtx)
+
 	handler := api.New(cfg, api.Dependencies{
 		AuthService:      authSvc,
 		AgentAuthService: agentAuthSvc,
+		PeopleService:    peopleService,
+		FriendsService:   peopleService,
+		GroupService:     groupService,
+		InviteService:    groupService,
+		ActivityService:  activityService,
+		ReminderService:  peopleService,
+		BalanceService:   balanceService,
+		FXService:        fxGateway,
+		InsightsService:  insightsService,
+		ExpenseService:   expenseService,
+		PaymentService:   expenseService,
+		RecurringService: recurringService,
+		CSVService:       exchangeService,
 		LocalSession:     localSession,
 	})
 	slog.Info("api listening", "addr", cfg.AppAddr)

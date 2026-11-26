@@ -150,6 +150,78 @@ API keys use the `cik_` prefix, work as `X-API-Key` or `Authorization: Bearer`, 
 by REST under `/v1` and by MCP at `/mcp`. Their last use is recorded at most once a minute so the
 settings page can show agent connections.
 
+## MCP
+
+`POST /mcp` serves the Model Context Protocol over Streamable HTTP with
+`github.com/modelcontextprotocol/go-sdk`, outside Huma like the agent registration routes. It is
+stateless: every HTTP request carries its own credential, so no session is kept between calls.
+
+```
+POST /mcp
+Authorization: Bearer cik_...
+Accept: application/json, text/event-stream
+```
+
+- Authentication is the ChipIn API key only, as `Authorization: Bearer cik_...` or `X-API-Key`.
+  Browser session cookies and session tokens are rejected. A request without a valid key gets 401
+  with the same `WWW-Authenticate` resource metadata hint as REST, so an agent can register itself
+  through `auth.md`.
+- Tools call the services directly, never HTTP, and every write records its activity with
+  `via_agent`. Read-only tools carry the MCP read-only annotation and `delete_expense` is marked
+  destructive.
+- Amounts are decimal strings such as `"84.20"`; people, groups and categories accept an id, an
+  exact case-insensitive name, an email, or `"me"`. Ambiguous references fail with the candidates
+  and misspelt ones with the closest names.
+- The 21 tools are `whoami`, `list_groups`, `get_group`, `create_group`, `add_group_member`,
+  `list_friends`, `add_friend`, `get_balances`, `explain_balance`, `get_group_balances`,
+  `list_expenses`, `get_expense`, `add_expense`, `update_expense`, `delete_expense`,
+  `restore_expense`, `record_payment`, `settle_up_suggestions`, `add_comment`, `list_activity`
+  and `list_categories`.
+- `add_expense` and `update_expense` default to the caller paying the full amount, an equal split
+  over the group members (or the caller and the people named for a direct expense), the group
+  currency, today's date and the guessed category. `dry_run: true` returns the computed shares and
+  saves nothing.
+
+Try it locally with the inspector against a running API:
+
+```bash
+LOCAL_AUTH_BYPASS=true APP_ADDR=:18191 make run
+KEY=$(curl -s -X POST localhost:18191/v1/auth/api-keys -H 'Content-Type: application/json' \
+  -d '{"name":"inspector"}' | jq -r .api_key)
+npx @modelcontextprotocol/inspector --cli http://localhost:18191/mcp --transport http \
+  --header "Authorization: Bearer $KEY" --method tools/list
+```
+
+## Development data
+
+`make seed` fills a migrated database with three months of believable data for
+`dev@chipin.local`: the Lisbon trip, Maple Street and Sunday suppers groups, 48 expenses plus two
+payments covering every split method, a Japanese yen expense, a deleted expense, a monthly rent
+schedule and comments, all written through the services so the activity feed matches.
+
+```bash
+POSTGRES_DSN='postgres://chipin:chipin@localhost:54329/chipin?sslmode=disable' make migrate-up
+DATABASE_URL='postgres://chipin:chipin@localhost:54329/chipin?sslmode=disable' make seed
+```
+
+It needs `LOCAL_AUTH_BYPASS=1`, which the make target sets, because it signs in as the local bypass
+user. Running it again on a seeded database logs `already seeded` and writes nothing.
+
+## Import and export
+
+`GET /v1/export/expenses.csv` streams the entries the caller can see, or one group with
+`?group_id=`, in the Splitwise CSV layout, so a ChipIn export imports back unchanged.
+`POST /v1/groups/{groupId}/import/preview` reports the columns, rows, payments and currencies of an
+upload, and `POST /v1/groups/{groupId}/import` takes the same file plus a JSON `mapping` that binds
+each person column to a member or a new placeholder.
+
+```bash
+curl -s 'localhost:18191/v1/export/expenses.csv?group_id=$GROUP_ID' -o trip.csv
+curl -s -X POST "localhost:18191/v1/groups/$GROUP_ID/import/preview" -F file=@trip.csv
+curl -s -X POST "localhost:18191/v1/groups/$GROUP_ID/import" -F file=@trip.csv \
+  -F 'mapping=[{"column":"Sam Rivera","create_placeholder_name":"Sam Rivera"}]'
+```
+
 ## OpenAPI
 
 Regenerate OpenAPI output after API schema or route changes:

@@ -1,0 +1,252 @@
+// Package group defines ChipIn groups: a named set of people who share costs,
+// with a default currency, a default split and an invite link.
+package group
+
+import (
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/pl3lee/chipin/api/internal/domain/money"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+)
+
+const MaxNameLength = 80
+
+// Kind is the sort of group, which only changes its icon and copy in the app.
+type Kind string
+
+const (
+	KindHome   Kind = "home"
+	KindTrip   Kind = "trip"
+	KindCouple Kind = "couple"
+	KindOther  Kind = "other"
+)
+
+func (k Kind) Valid() bool {
+	switch k {
+	case KindHome, KindTrip, KindCouple, KindOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// ParseKind validates a wire kind. An empty value means the default, other.
+func ParseKind(raw string) (Kind, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return KindOther, nil
+	}
+
+	kind := Kind(trimmed)
+	if !kind.Valid() {
+		return "", fmt.Errorf("%w: %q", ErrInvalidKind, raw)
+	}
+
+	return kind, nil
+}
+
+// Member is one current group member together with their default split weight.
+// A nil weight means the group's default split is equal.
+type Member struct {
+	User          domainuser.User
+	DefaultWeight *int32
+	JoinedAt      time.Time
+}
+
+// Group is a set of people who share costs.
+type Group struct {
+	ID              uuid.UUID
+	Name            string
+	Kind            Kind
+	DefaultCurrency money.Currency
+	SimplifyDebts   bool
+	InviteToken     string
+	CreatedByUserID uuid.UUID
+	ArchivedAt      *time.Time
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+	Members         []Member
+}
+
+// Validated normalizes the group's fields and returns the validation error the
+// API turns into a 422.
+func (g Group) Validated() (Group, error) {
+	name, err := NormalizeName(g.Name)
+	if err != nil {
+		return Group{}, err
+	}
+	g.Name = name
+
+	kind, err := ParseKind(string(g.Kind))
+	if err != nil {
+		return Group{}, err
+	}
+	g.Kind = kind
+
+	currency, err := money.ParseCurrency(string(g.DefaultCurrency))
+	if err != nil {
+		return Group{}, fmt.Errorf("%w: %s", ErrInvalidCurrency, g.DefaultCurrency)
+	}
+	g.DefaultCurrency = currency
+
+	seen := make(map[uuid.UUID]struct{}, len(g.Members))
+	for _, member := range g.Members {
+		if member.User.ID == uuid.Nil {
+			return Group{}, fmt.Errorf("%w: person id is required", ErrInvalidMember)
+		}
+		if _, exists := seen[member.User.ID]; exists {
+			return Group{}, fmt.Errorf("%w: person is listed twice", ErrInvalidMember)
+		}
+		seen[member.User.ID] = struct{}{}
+		if member.DefaultWeight != nil && *member.DefaultWeight <= 0 {
+			return Group{}, fmt.Errorf("%w: weight must be positive", ErrInvalidWeight)
+		}
+	}
+
+	return g, nil
+}
+
+// NormalizeName trims a group name and enforces the same 1..80 character bound
+// as the groups.name CHECK.
+func NormalizeName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" || utf8.RuneCountInString(name) > MaxNameLength {
+		return "", fmt.Errorf("%w: name must be between 1 and %d characters", ErrInvalidName, MaxNameLength)
+	}
+
+	return name, nil
+}
+
+// IsArchived reports whether the group is archived.
+func (g Group) IsArchived() bool {
+	return g.ArchivedAt != nil
+}
+
+// Member returns the current member with that person id.
+func (g Group) Member(personID uuid.UUID) (Member, bool) {
+	for _, member := range g.Members {
+		if member.User.ID == personID {
+			return member, true
+		}
+	}
+
+	return Member{}, false
+}
+
+// IsMember reports whether the person is a current member.
+func (g Group) IsMember(personID uuid.UUID) bool {
+	_, ok := g.Member(personID)
+
+	return ok
+}
+
+// MemberIDs lists the current member ids.
+func (g Group) MemberIDs() []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(g.Members))
+	for _, member := range g.Members {
+		ids = append(ids, member.User.ID)
+	}
+
+	return ids
+}
+
+// InviteURL is the link the app opens to join the group.
+func (g Group) InviteURL(publicAppOrigin string) string {
+	origin := strings.TrimRight(strings.TrimSpace(publicAppOrigin), "/")
+
+	return origin + "/join/" + g.InviteToken
+}
+
+// MemberWeight is one explicit entry of a group's default split weights.
+type MemberWeight struct {
+	PersonID uuid.UUID
+	Weight   int32
+}
+
+// Update carries a full group row plus the optional default weight replacement.
+// A nil DefaultWeights leaves member weights alone; a non-nil empty slice makes
+// the default split equal again.
+type Update struct {
+	ID              uuid.UUID
+	Name            string
+	Kind            Kind
+	DefaultCurrency money.Currency
+	SimplifyDebts   bool
+	DefaultWeights  *[]MemberWeight
+	ActorUserID     uuid.UUID
+	ViaAgent        bool
+	ChangedFields   []string
+	UpdatedAt       time.Time
+}
+
+// ArchiveUpdate archives or unarchives a group.
+type ArchiveUpdate struct {
+	ID          uuid.UUID
+	ArchivedAt  *time.Time
+	ActorUserID uuid.UUID
+	ViaAgent    bool
+	UpdatedAt   time.Time
+}
+
+// RotateInvite carries a fresh invite token for one group.
+type RotateInvite struct {
+	GroupID     uuid.UUID
+	InviteToken string
+	ActorUserID uuid.UUID
+	ViaAgent    bool
+	UpdatedAt   time.Time
+}
+
+// MemberAdd adds one person to a group.
+type MemberAdd struct {
+	GroupID     uuid.UUID
+	Person      domainuser.User
+	ActorUserID uuid.UUID
+	ViaAgent    bool
+	JoinedAt    time.Time
+}
+
+// MemberRemove removes one person from a group.
+type MemberRemove struct {
+	GroupID     uuid.UUID
+	Person      domainuser.User
+	ActorUserID uuid.UUID
+	ViaAgent    bool
+	RemovedAt   time.Time
+}
+
+// Join makes the caller a member through an invite link.
+type Join struct {
+	GroupID     uuid.UUID
+	Person      domainuser.User
+	ActorUserID uuid.UUID
+	ViaAgent    bool
+	JoinedAt    time.Time
+}
+
+// Claim merges a name-only placeholder into the claimer in one transaction.
+type Claim struct {
+	GroupID       uuid.UUID
+	ClaimerID     uuid.UUID
+	PlaceholderID uuid.UUID
+	ActorUserID   uuid.UUID
+	ViaAgent      bool
+	ClaimedAt     time.Time
+}
+
+// NewInviteToken returns 32 random bytes encoded with base64url, which is the
+// opaque token in a group's invite link.
+func NewInviteToken() (string, error) {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("generate invite token: %w", err)
+	}
+
+	return base64.RawURLEncoding.EncodeToString(raw), nil
+}

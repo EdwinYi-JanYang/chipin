@@ -1,0 +1,649 @@
+package balance
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	domainbalance "github.com/pl3lee/chipin/api/internal/domain/balance"
+	domainfx "github.com/pl3lee/chipin/api/internal/domain/fx"
+	domaingroup "github.com/pl3lee/chipin/api/internal/domain/group"
+	"github.com/pl3lee/chipin/api/internal/domain/ledger"
+	"github.com/pl3lee/chipin/api/internal/domain/money"
+	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+)
+
+// BalanceServiceImpl turns ledger entries into net balances, debts and settle
+// up suggestions.
+type BalanceServiceImpl struct {
+	entryRepository LedgerEntryRepository
+	fxGateway       FXGateway
+	now             func() time.Time
+}
+
+func NewBalanceService(entryRepository LedgerEntryRepository, fxGateway FXGateway) *BalanceServiceImpl {
+	return &BalanceServiceImpl{
+		entryRepository: entryRepository,
+		fxGateway:       fxGateway,
+		now:             func() time.Time { return time.Now().UTC() },
+	}
+}
+
+func (s *BalanceServiceImpl) GetBalances(ctx context.Context, input BalancesInput) (BalancesOutput, error) {
+	entries, err := s.entryRepository.ListEntriesForPerson(ctx, input.Me)
+	if err != nil {
+		return BalancesOutput{}, fmt.Errorf("list entries for person: %w", err)
+	}
+	groups, err := s.entryRepository.ListGroupsForPerson(ctx, input.Me)
+	if err != nil {
+		return BalancesOutput{}, fmt.Errorf("list groups for person: %w", err)
+	}
+	friends, err := s.entryRepository.ListFriends(ctx, input.Me)
+	if err != nil {
+		return BalancesOutput{}, fmt.Errorf("list friends: %w", err)
+	}
+
+	me := ledgerPersonID(input.Me)
+	friendBalances := ledger.FriendBalances(me, ledgerEntries(entries), simplifyGroups(groups))
+
+	amountsByPerson := make(map[uuid.UUID]map[money.Currency]int64)
+	totalsByCurrency := make(map[money.Currency]*CurrencyTotal)
+	for _, friendBalance := range friendBalances {
+		personID, parseErr := uuid.Parse(string(friendBalance.PersonID))
+		if parseErr != nil {
+			return BalancesOutput{}, fmt.Errorf("parse balance person id: %w", parseErr)
+		}
+		amounts, ok := amountsByPerson[personID]
+		if !ok {
+			amounts = make(map[money.Currency]int64)
+			amountsByPerson[personID] = amounts
+		}
+		amounts[friendBalance.Currency] += friendBalance.TotalMinor
+
+		total, ok := totalsByCurrency[friendBalance.Currency]
+		if !ok {
+			total = &CurrencyTotal{Currency: friendBalance.Currency}
+			totalsByCurrency[friendBalance.Currency] = total
+		}
+		switch {
+		case friendBalance.TotalMinor > 0:
+			total.OwedToMeMinor += friendBalance.TotalMinor
+		case friendBalance.TotalMinor < 0:
+			total.IOweMinor -= friendBalance.TotalMinor
+		}
+		total.NetMinor += friendBalance.TotalMinor
+	}
+
+	friendsOutput, err := s.buildFriendBalances(ctx, friends, amountsByPerson)
+	if err != nil {
+		return BalancesOutput{}, err
+	}
+
+	entriesByGroup := make(map[uuid.UUID][]ledger.Entry)
+	for _, entry := range entries {
+		if entry.GroupID == uuid.Nil {
+			continue
+		}
+		entriesByGroup[entry.GroupID] = append(entriesByGroup[entry.GroupID], entry.LedgerEntry())
+	}
+	groupOutput := make([]GroupPosition, 0, len(groups))
+	for _, group := range groups {
+		nets := ledger.Nets(entriesByGroup[group.ID])
+		groupOutput = append(groupOutput, GroupPosition{
+			GroupID:  group.ID,
+			Balances: sortedMoney(netsForPerson(nets, me)),
+		})
+	}
+
+	totals := make([]CurrencyTotal, 0, len(totalsByCurrency))
+	for _, total := range totalsByCurrency {
+		totals = append(totals, *total)
+	}
+	slices.SortFunc(totals, func(a, b CurrencyTotal) int {
+		return strings.Compare(a.Currency.String(), b.Currency.String())
+	})
+
+	converted := s.convertTotals(ctx, totals, input.DefaultCurrency)
+
+	return BalancesOutput{
+		Totals:    totals,
+		Converted: converted,
+		Friends:   friendsOutput,
+		Groups:    groupOutput,
+	}, nil
+}
+
+func (s *BalanceServiceImpl) buildFriendBalances(
+	ctx context.Context,
+	friends []domainuser.User,
+	amountsByPerson map[uuid.UUID]map[money.Currency]int64,
+) ([]PersonBalances, error) {
+	persons := make(map[uuid.UUID]domainuser.User, len(friends)+len(amountsByPerson))
+	for _, friend := range friends {
+		persons[friend.ID] = friend
+	}
+	var missing []uuid.UUID
+	for personID := range amountsByPerson {
+		if _, ok := persons[personID]; ok {
+			continue
+		}
+		missing = append(missing, personID)
+	}
+	if len(missing) > 0 {
+		loaded, err := s.entryRepository.ListPersons(ctx, missing)
+		if err != nil {
+			return nil, fmt.Errorf("list balance persons: %w", err)
+		}
+		for _, person := range loaded {
+			persons[person.ID] = person
+		}
+	}
+
+	output := make([]PersonBalances, 0, len(persons))
+	for personID, person := range persons {
+		output = append(output, PersonBalances{
+			Person:   person,
+			Balances: sortedMoney(amountsByPerson[personID]),
+		})
+	}
+	sortPersonBalances(output)
+	return output, nil
+}
+
+func (s *BalanceServiceImpl) GetGroupBalances(ctx context.Context, input GroupBalancesInput) (GroupBalancesOutput, error) {
+	group, err := s.entryRepository.GetGroup(ctx, input.GroupID)
+	if err != nil {
+		return GroupBalancesOutput{}, fmt.Errorf("get group: %w", err)
+	}
+	entries, err := s.entryRepository.ListEntriesByGroup(ctx, input.GroupID)
+	if err != nil {
+		return GroupBalancesOutput{}, fmt.Errorf("list group entries: %w", err)
+	}
+	members, err := s.entryRepository.ListGroupMembers(ctx, input.GroupID)
+	if err != nil {
+		return GroupBalancesOutput{}, fmt.Errorf("list group members: %w", err)
+	}
+	if !containsPerson(members, input.ViewerID) {
+		return GroupBalancesOutput{}, fmt.Errorf("view group balances: %w", domaingroup.ErrGroupNotFound)
+	}
+
+	ledgerEntries := ledgerEntries(entries)
+	nets := ledger.Nets(ledgerEntries)
+	debts := ledger.GroupDebts(ledgerEntries, group.SimplifyDebts)
+
+	persons := make(map[uuid.UUID]domainuser.User, len(members))
+	for _, member := range members {
+		persons[member.ID] = member
+	}
+	missingSeen := make(map[uuid.UUID]struct{}, len(debts))
+	var missing []uuid.UUID
+	for _, debt := range debts {
+		for _, personID := range []ledger.PersonID{debt.From, debt.To} {
+			parsed, parseErr := uuid.Parse(string(personID))
+			if parseErr != nil {
+				return GroupBalancesOutput{}, fmt.Errorf("parse debt person id: %w", parseErr)
+			}
+			if _, ok := persons[parsed]; ok {
+				continue
+			}
+			if _, ok := missingSeen[parsed]; ok {
+				continue
+			}
+			missingSeen[parsed] = struct{}{}
+			missing = append(missing, parsed)
+		}
+	}
+	if len(missing) > 0 {
+		loaded, loadErr := s.entryRepository.ListPersons(ctx, missing)
+		if loadErr != nil {
+			return GroupBalancesOutput{}, fmt.Errorf("list debt persons: %w", loadErr)
+		}
+		for _, person := range loaded {
+			persons[person.ID] = person
+		}
+	}
+
+	memberBalances := make([]MemberBalances, 0, len(members))
+	for _, member := range members {
+		memberBalances = append(memberBalances, MemberBalances{
+			Person:   member,
+			Balances: sortedMoney(netsForPerson(nets, ledgerPersonID(member.ID))),
+		})
+	}
+	debtLines := make([]Debt, 0, len(debts))
+	for _, debt := range debts {
+		fromID, parseErr := uuid.Parse(string(debt.From))
+		if parseErr != nil {
+			return GroupBalancesOutput{}, fmt.Errorf("parse debt from id: %w", parseErr)
+		}
+		toID, parseErr := uuid.Parse(string(debt.To))
+		if parseErr != nil {
+			return GroupBalancesOutput{}, fmt.Errorf("parse debt to id: %w", parseErr)
+		}
+		from, fromOK := persons[fromID]
+		to, toOK := persons[toID]
+		if !fromOK || !toOK {
+			continue
+		}
+		debtLines = append(debtLines, Debt{
+			From:        from,
+			To:          to,
+			Currency:    debt.Currency,
+			AmountMinor: debt.AmountMinor,
+		})
+	}
+
+	return GroupBalancesOutput{
+		Members:    memberBalances,
+		Debts:      debtLines,
+		Simplified: group.SimplifyDebts,
+	}, nil
+}
+
+func (s *BalanceServiceImpl) GetFriendBalance(ctx context.Context, input FriendBalanceInput) (FriendBalanceOutput, error) {
+	person, err := s.entryRepository.GetPerson(ctx, input.Other)
+	if err != nil {
+		return FriendBalanceOutput{}, fmt.Errorf("get person: %w", err)
+	}
+	friends, err := s.entryRepository.ListFriends(ctx, input.Me)
+	if err != nil {
+		return FriendBalanceOutput{}, fmt.Errorf("list friends: %w", err)
+	}
+	if !containsPerson(friends, input.Other) {
+		return FriendBalanceOutput{}, fmt.Errorf("get friend balance: %w", domainuser.ErrUserNotFound)
+	}
+	entries, err := s.entryRepository.ListEntriesForPerson(ctx, input.Me)
+	if err != nil {
+		return FriendBalanceOutput{}, fmt.Errorf("list entries for person: %w", err)
+	}
+	groups, err := s.entryRepository.ListGroupsForPerson(ctx, input.Me)
+	if err != nil {
+		return FriendBalanceOutput{}, fmt.Errorf("list groups for person: %w", err)
+	}
+
+	me := ledgerPersonID(input.Me)
+	other := ledgerPersonID(input.Other)
+	totals := make(map[money.Currency]int64)
+	direct := make(map[money.Currency]int64)
+	groupAmounts := make(map[uuid.UUID]map[money.Currency]int64)
+	for _, friendBalance := range ledger.FriendBalances(me, ledgerEntries(entries), simplifyGroups(groups)) {
+		if friendBalance.PersonID != other {
+			continue
+		}
+		totals[friendBalance.Currency] += friendBalance.TotalMinor
+		direct[friendBalance.Currency] += friendBalance.DirectMinor
+		for _, groupBalance := range friendBalance.Groups {
+			groupID, parseErr := uuid.Parse(string(groupBalance.GroupID))
+			if parseErr != nil {
+				return FriendBalanceOutput{}, fmt.Errorf("parse balance group id: %w", parseErr)
+			}
+			amounts, ok := groupAmounts[groupID]
+			if !ok {
+				amounts = make(map[money.Currency]int64)
+				groupAmounts[groupID] = amounts
+			}
+			amounts[friendBalance.Currency] += groupBalance.AmountMinor
+		}
+	}
+
+	groupNames := make(map[uuid.UUID]string, len(groups))
+	for _, group := range groups {
+		groupNames[group.ID] = group.Name
+	}
+	groupLines := make([]GroupBalanceLine, 0, len(groupAmounts))
+	for groupID, amounts := range groupAmounts {
+		name, ok := groupNames[groupID]
+		if !ok {
+			continue
+		}
+		groupLines = append(groupLines, GroupBalanceLine{
+			GroupID:   groupID,
+			GroupName: name,
+			Balances:  sortedMoney(amounts),
+		})
+	}
+	slices.SortFunc(groupLines, func(a, b GroupBalanceLine) int {
+		if c := strings.Compare(a.GroupName, b.GroupName); c != 0 {
+			return c
+		}
+		return strings.Compare(a.GroupID.String(), b.GroupID.String())
+	})
+
+	return FriendBalanceOutput{
+		Person:   person,
+		Balances: sortedMoney(totals),
+		Groups:   groupLines,
+		Direct:   sortedMoney(direct),
+	}, nil
+}
+
+func (s *BalanceServiceImpl) GetSettleUp(ctx context.Context, input SettleUpInput) (SettleUpOutput, error) {
+	entries, err := s.entryRepository.ListEntriesForPerson(ctx, input.Me)
+	if err != nil {
+		return SettleUpOutput{}, fmt.Errorf("list entries for person: %w", err)
+	}
+	groups, err := s.entryRepository.ListGroupsForPerson(ctx, input.Me)
+	if err != nil {
+		return SettleUpOutput{}, fmt.Errorf("list groups for person: %w", err)
+	}
+
+	me := ledgerPersonID(input.Me)
+	var raw []rawSuggestion
+	if input.GroupID != uuid.Nil {
+		group, groupErr := s.entryRepository.GetGroup(ctx, input.GroupID)
+		if groupErr != nil {
+			return SettleUpOutput{}, fmt.Errorf("get group: %w", groupErr)
+		}
+		members, memberErr := s.entryRepository.ListGroupMembers(ctx, input.GroupID)
+		if memberErr != nil {
+			return SettleUpOutput{}, fmt.Errorf("list group members: %w", memberErr)
+		}
+		if !containsPerson(members, input.Me) {
+			return SettleUpOutput{}, fmt.Errorf("settle up in group: %w", domaingroup.ErrGroupNotFound)
+		}
+		groupEntries := ledgerEntries(entriesInGroup(entries, input.GroupID))
+		groupID := group.ID
+		for _, debt := range ledger.GroupDebts(groupEntries, group.SimplifyDebts) {
+			if debt.From != me && debt.To != me {
+				continue
+			}
+			raw = append(raw, rawSuggestion{
+				from: debt.From, to: debt.To, currency: debt.Currency, amountMinor: debt.AmountMinor, groupID: &groupID,
+			})
+		}
+	} else {
+		var directEdges []ledger.Debt
+		for _, entry := range entries {
+			if entry.GroupID != uuid.Nil {
+				continue
+			}
+			directEdges = append(directEdges, ledger.PairwiseEdges(entry.LedgerEntry())...)
+		}
+		for _, debt := range ledger.NetDebts(directEdges) {
+			if debt.From != me && debt.To != me {
+				continue
+			}
+			raw = append(raw, rawSuggestion{
+				from: debt.From, to: debt.To, currency: debt.Currency, amountMinor: debt.AmountMinor,
+			})
+		}
+		for _, group := range groups {
+			for _, debt := range ledger.GroupDebts(ledgerEntries(entriesInGroup(entries, group.ID)), group.SimplifyDebts) {
+				if debt.From != me && debt.To != me {
+					continue
+				}
+				groupID := group.ID
+				raw = append(raw, rawSuggestion{
+					from: debt.From, to: debt.To, currency: debt.Currency, amountMinor: debt.AmountMinor, groupID: &groupID,
+				})
+			}
+		}
+	}
+
+	if input.PersonID != uuid.Nil {
+		other := ledgerPersonID(input.PersonID)
+		filtered := make([]rawSuggestion, 0, len(raw))
+		for _, suggestion := range raw {
+			if suggestion.from == other || suggestion.to == other {
+				filtered = append(filtered, suggestion)
+			}
+		}
+		raw = filtered
+	}
+
+	slices.SortFunc(raw, func(a, b rawSuggestion) int {
+		if c := cmp.Compare(b.amountMinor, a.amountMinor); c != 0 {
+			return c
+		}
+		if c := strings.Compare(string(a.from), string(b.from)); c != 0 {
+			return c
+		}
+		if c := strings.Compare(string(a.to), string(b.to)); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.currency.String(), b.currency.String()); c != 0 {
+			return c
+		}
+		return strings.Compare(groupKey(a.groupID), groupKey(b.groupID))
+	})
+
+	personIDs := make([]uuid.UUID, 0, len(raw))
+	seen := make(map[uuid.UUID]struct{}, len(raw))
+	for _, suggestion := range raw {
+		for _, personID := range []ledger.PersonID{suggestion.from, suggestion.to} {
+			parsed, parseErr := uuid.Parse(string(personID))
+			if parseErr != nil {
+				return SettleUpOutput{}, fmt.Errorf("parse suggestion person id: %w", parseErr)
+			}
+			if _, ok := seen[parsed]; ok {
+				continue
+			}
+			seen[parsed] = struct{}{}
+			personIDs = append(personIDs, parsed)
+		}
+	}
+	persons := make(map[uuid.UUID]domainuser.User, len(personIDs))
+	if len(personIDs) > 0 {
+		loaded, loadErr := s.entryRepository.ListPersons(ctx, personIDs)
+		if loadErr != nil {
+			return SettleUpOutput{}, fmt.Errorf("list suggestion persons: %w", loadErr)
+		}
+		for _, person := range loaded {
+			persons[person.ID] = person
+		}
+	}
+
+	suggestions := make([]Suggestion, 0, len(raw))
+	for _, suggestion := range raw {
+		fromID, _ := uuid.Parse(string(suggestion.from))
+		toID, _ := uuid.Parse(string(suggestion.to))
+		from, fromOK := persons[fromID]
+		to, toOK := persons[toID]
+		if !fromOK || !toOK {
+			continue
+		}
+		suggestions = append(suggestions, Suggestion{
+			From: from, To: to, Currency: suggestion.currency, AmountMinor: suggestion.amountMinor, GroupID: suggestion.groupID,
+		})
+	}
+
+	return SettleUpOutput{Suggestions: suggestions}, nil
+}
+
+// IsGroupMemberSettled reports whether the person's net balance in the group is
+// zero in every currency.
+func (s *BalanceServiceImpl) IsGroupMemberSettled(ctx context.Context, groupID, personID uuid.UUID) (bool, error) {
+	if _, err := s.entryRepository.GetGroup(ctx, groupID); err != nil {
+		return false, fmt.Errorf("is group member settled: %w", err)
+	}
+	entries, err := s.entryRepository.ListEntriesByGroup(ctx, groupID)
+	if err != nil {
+		return false, fmt.Errorf("list group entries: %w", err)
+	}
+	person := ledgerPersonID(personID)
+	for _, amounts := range ledger.Nets(ledgerEntries(entries)) {
+		if amounts[person] != 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// IsGroupSettled reports whether every member's net balance in the group is zero
+// in every currency.
+func (s *BalanceServiceImpl) IsGroupSettled(ctx context.Context, groupID uuid.UUID) (bool, error) {
+	if _, err := s.entryRepository.GetGroup(ctx, groupID); err != nil {
+		return false, fmt.Errorf("is group settled: %w", err)
+	}
+	entries, err := s.entryRepository.ListEntriesByGroup(ctx, groupID)
+	if err != nil {
+		return false, fmt.Errorf("list group entries: %w", err)
+	}
+	for _, amounts := range ledger.Nets(ledgerEntries(entries)) {
+		for _, amount := range amounts {
+			if amount != 0 {
+				return false, nil
+			}
+		}
+	}
+	return true, nil
+}
+
+// IsFriendSettled reports whether my net balance with the other person is zero
+// in every currency, across shared groups and direct entries.
+func (s *BalanceServiceImpl) IsFriendSettled(ctx context.Context, me, other uuid.UUID) (bool, error) {
+	entries, err := s.entryRepository.ListEntriesForPerson(ctx, me)
+	if err != nil {
+		return false, fmt.Errorf("list entries for person: %w", err)
+	}
+	groups, err := s.entryRepository.ListGroupsForPerson(ctx, me)
+	if err != nil {
+		return false, fmt.Errorf("list groups for person: %w", err)
+	}
+	otherID := ledgerPersonID(other)
+	for _, friendBalance := range ledger.FriendBalances(ledgerPersonID(me), ledgerEntries(entries), simplifyGroups(groups)) {
+		if friendBalance.PersonID == otherID && friendBalance.TotalMinor != 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (s *BalanceServiceImpl) convertTotals(ctx context.Context, totals []CurrencyTotal, defaultCurrency money.Currency) *ConvertedTotal {
+	converted := ConvertedTotal{Currency: defaultCurrency}
+	if len(totals) == 0 {
+		converted.RatesDate = s.now().Format(domainfx.RateDateLayout)
+		return &converted
+	}
+	ratesDate := ""
+	cache := make(map[money.Currency]domainfx.Rates, len(totals))
+	for _, total := range totals {
+		if total.Currency == defaultCurrency {
+			converted.OwedToMeMinor += total.OwedToMeMinor
+			converted.IOweMinor += total.IOweMinor
+			continue
+		}
+		rates, ok := cache[total.Currency]
+		if !ok {
+			if s.fxGateway == nil {
+				return nil
+			}
+			fetched, err := s.fxGateway.GetRates(ctx, total.Currency)
+			if err != nil {
+				return nil
+			}
+			rates = fetched
+			cache[total.Currency] = fetched
+		}
+		owed, err := rates.Convert(total.OwedToMeMinor, defaultCurrency)
+		if err != nil {
+			return nil
+		}
+		owe, err := rates.Convert(total.IOweMinor, defaultCurrency)
+		if err != nil {
+			return nil
+		}
+		converted.OwedToMeMinor += owed
+		converted.IOweMinor += owe
+		if rates.Date > ratesDate {
+			ratesDate = rates.Date
+		}
+	}
+	if ratesDate == "" {
+		ratesDate = s.now().Format(domainfx.RateDateLayout)
+	}
+	converted.NetMinor = converted.OwedToMeMinor - converted.IOweMinor
+	converted.RatesDate = ratesDate
+	return &converted
+}
+
+type rawSuggestion struct {
+	from        ledger.PersonID
+	to          ledger.PersonID
+	currency    money.Currency
+	amountMinor int64
+	groupID     *uuid.UUID
+}
+
+func groupKey(groupID *uuid.UUID) string {
+	if groupID == nil {
+		return ""
+	}
+	return groupID.String()
+}
+
+func ledgerPersonID(id uuid.UUID) ledger.PersonID {
+	return ledger.PersonID(id.String())
+}
+
+func ledgerEntries(entries []domainbalance.Entry) []ledger.Entry {
+	converted := make([]ledger.Entry, 0, len(entries))
+	for _, entry := range entries {
+		converted = append(converted, entry.LedgerEntry())
+	}
+	return converted
+}
+
+func entriesInGroup(entries []domainbalance.Entry, groupID uuid.UUID) []domainbalance.Entry {
+	filtered := make([]domainbalance.Entry, 0, len(entries))
+	for _, entry := range entries {
+		if entry.GroupID == groupID {
+			filtered = append(filtered, entry)
+		}
+	}
+	return filtered
+}
+
+func simplifyGroups(groups []domaingroup.Group) map[ledger.GroupID]bool {
+	simplify := make(map[ledger.GroupID]bool, len(groups))
+	for _, group := range groups {
+		simplify[ledger.GroupID(group.ID.String())] = group.SimplifyDebts
+	}
+	return simplify
+}
+
+func netsForPerson(nets map[money.Currency]map[ledger.PersonID]int64, person ledger.PersonID) map[money.Currency]int64 {
+	amounts := make(map[money.Currency]int64, len(nets))
+	for currency, byPerson := range nets {
+		if amount := byPerson[person]; amount != 0 {
+			amounts[currency] = amount
+		}
+	}
+	return amounts
+}
+
+func sortedMoney(amounts map[money.Currency]int64) []money.Money {
+	balances := make([]money.Money, 0, len(amounts))
+	for currency, amount := range amounts {
+		if amount == 0 {
+			continue
+		}
+		balances = append(balances, money.Money{Currency: currency, AmountMinor: amount})
+	}
+	slices.SortFunc(balances, func(a, b money.Money) int {
+		return strings.Compare(a.Currency.String(), b.Currency.String())
+	})
+	return balances
+}
+
+func containsPerson(people []domainuser.User, personID uuid.UUID) bool {
+	for _, person := range people {
+		if person.ID == personID {
+			return true
+		}
+	}
+	return false
+}
+
+func sortPersonBalances(people []PersonBalances) {
+	slices.SortFunc(people, func(a, b PersonBalances) int {
+		if c := strings.Compare(a.Person.Name, b.Person.Name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.Person.ID.String(), b.Person.ID.String())
+	})
+}
