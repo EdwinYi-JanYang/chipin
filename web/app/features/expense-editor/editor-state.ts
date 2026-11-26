@@ -227,7 +227,7 @@ export const stateFromExpense = (
   const known = new Set(participants.map((participant) => participant.personId))
   for (const personId of peopleIds) {
     if (!known.has(personId)) {
-      participants.push(defaultParticipant(personId))
+      participants.push({ ...defaultParticipant(personId), included: false })
     }
   }
 

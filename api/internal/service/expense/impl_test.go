@@ -64,8 +64,8 @@ func TestCreateExpenseGroupExpense(t *testing.T) {
 
 	var gotExpense domainexpense.Expense
 	var gotActivity domainactivity.NewActivity
-	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
+	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ *domainexpense.ScheduleInput, record domainactivity.NewActivity) (domainexpense.Expense, error) {
 			gotExpense = input
 			gotActivity = record
 			created := input
@@ -111,8 +111,8 @@ func TestCreateExpenseGuessesCategory(t *testing.T) {
 
 	repository.EXPECT().ListPeopleByIDs(mock.Anything, mock.Anything).Return([]domainuser.User{alex, sam}, nil)
 	repository.EXPECT().ListGroupMemberIDs(mock.Anything, groupID).Return([]uuid.UUID{alex.ID, sam.ID}, nil)
-	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ domainactivity.NewActivity) (domainexpense.Expense, error) {
+	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ *domainexpense.ScheduleInput, _ domainactivity.NewActivity) (domainexpense.Expense, error) {
 			return input, nil
 		})
 
@@ -176,34 +176,32 @@ func TestCreateExpenseStartsRecurringSchedule(t *testing.T) {
 	t.Parallel()
 
 	repository := expenseservice.NewExpenseRepositoryMock(t)
-	schedules := expenseservice.NewScheduleRepositoryMock(t)
-	service := expenseservice.NewExpenseService(repository, schedules, expenseservice.NewReceiptStoreMock(t))
+	service := expenseservice.NewExpenseService(repository, expenseservice.NewScheduleRepositoryMock(t), expenseservice.NewReceiptStoreMock(t))
 
 	repository.EXPECT().ListPeopleByIDs(mock.Anything, mock.Anything).Return([]domainuser.User{alex, sam}, nil)
 	repository.EXPECT().ListGroupMemberIDs(mock.Anything, groupID).Return([]uuid.UUID{alex.ID, sam.ID}, nil)
-	created := domainexpense.Expense{ID: uuid.MustParse("0195df03-b401-7000-8000-000000008010"), GroupID: groupID, Description: "Rent", TotalMinor: 8420, Currency: "USD", Category: domaincategory.Rent, Date: date, Kind: domainexpense.KindExpense}
-	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything).Return(created, nil)
 
-	var gotSchedule domainexpense.ScheduleInput
-	schedules.EXPECT().CreateSchedule(mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, input domainexpense.ScheduleInput) (domainexpense.Schedule, error) {
-			gotSchedule = input
-			return domainexpense.Schedule{ID: input.ID, Frequency: input.Frequency, NextDate: input.NextDate}, nil
+	var gotSchedule *domainexpense.ScheduleInput
+	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(_ context.Context, input domainexpense.Expense, schedule *domainexpense.ScheduleInput, _ domainactivity.NewActivity) (domainexpense.Expense, error) {
+			gotSchedule = schedule
+			created := input
+			created.Repeat = domainexpense.RepeatMonthly
+			created.RecurringScheduleID = schedule.ID
+
+			return created, nil
 		})
-	created.Repeat = domainexpense.RepeatMonthly
-	created.RecurringScheduleID = uuid.MustParse("0195df03-b401-7000-8000-000000008011")
-	schedules.EXPECT().GetActiveScheduleByTemplate(mock.Anything, created.ID).Return(domainexpense.Schedule{}, domainexpense.ErrScheduleNotFound)
-	repository.EXPECT().GetExpense(mock.Anything, domainexpense.GetInput{ActorUserID: alex.ID, ExpenseID: created.ID}).Return(created, nil)
 
 	input := equalSplitInput()
 	input.Repeat = domainexpense.RepeatMonthly
 	returned, err := service.CreateExpense(context.Background(), expenseservice.CreateExpenseInput{Actor: alex, Expense: input})
 	require.NoError(t, err)
-	require.Equal(t, domainexpense.RepeatMonthly, returned.Repeat)
-	require.Equal(t, created.ID, gotSchedule.TemplateExpenseID)
+	require.NotNil(t, gotSchedule)
+	require.Equal(t, returned.ID, gotSchedule.TemplateExpenseID)
 	require.Equal(t, domainexpense.RepeatMonthly, gotSchedule.Frequency)
 	require.Equal(t, time.Date(2026, time.December, 20, 0, 0, 0, 0, time.UTC), gotSchedule.NextDate)
 	require.Equal(t, alex.ID, gotSchedule.CreatedByUserID)
+	require.Equal(t, gotSchedule.ID, returned.RecurringScheduleID)
 }
 
 func TestUpdateExpenseRecordsChangedFields(t *testing.T) {
@@ -334,8 +332,8 @@ func TestCreatePayment(t *testing.T) {
 
 	var gotExpense domainexpense.Expense
 	var gotActivity domainactivity.NewActivity
-	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
+	repository.EXPECT().CreateExpense(mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		RunAndReturn(func(ctx context.Context, input domainexpense.Expense, _ *domainexpense.ScheduleInput, record domainactivity.NewActivity) (domainexpense.Expense, error) {
 			gotExpense = input
 			gotActivity = record
 			return input, nil

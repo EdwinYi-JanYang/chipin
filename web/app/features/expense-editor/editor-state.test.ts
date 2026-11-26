@@ -170,6 +170,25 @@ describe("stateFromExpense", () => {
     })
   })
 
+  it("loads a payer who owes nothing as an excluded participant", () => {
+    const state = stateFromExpense(
+      expense({
+        payers: [{ paid_minor: 8420, person: sam }],
+        shares: [{ owed_minor: 8420, person: me, value: "" }],
+        split_method: "equal",
+      }),
+      { date: "2026-12-01", mode: "edit" }
+    )
+
+    expect(state.participants).toEqual([
+      { included: true, personId: me.id, value: "" },
+      { included: false, personId: sam.id, value: "" },
+    ])
+    expect(buildExpenseInput(state).split.participants).toEqual([
+      { person_id: me.id },
+    ])
+  })
+
   it("turns a duplicate into a fresh expense dated today", () => {
     const state = stateFromExpense(expense(), {
       date: "2026-12-24",

@@ -143,16 +143,13 @@ func (s *ExpenseServiceImpl) CreateExpense(ctx context.Context, input CreateExpe
 	if err != nil {
 		return domainexpense.Expense{}, err
 	}
-	created, err := s.repository.CreateExpense(ctx, prepared.expense, record)
+	schedule, scheduleErr := newScheduleInput(input.Actor.ID, prepared.expense, prepared.expense.Repeat, now)
+	if scheduleErr != nil {
+		return domainexpense.Expense{}, scheduleErr
+	}
+	created, err := s.repository.CreateExpense(ctx, prepared.expense, schedule, record)
 	if err != nil {
 		return domainexpense.Expense{}, fmt.Errorf("create expense: %w", err)
-	}
-	changed, syncErr := s.syncSchedule(ctx, input.Actor.ID, created, prepared.expense.Repeat, now)
-	if syncErr != nil {
-		return domainexpense.Expense{}, syncErr
-	}
-	if changed {
-		return s.load(ctx, input.Actor.ID, created.ID, false)
 	}
 
 	return created, nil
@@ -310,7 +307,7 @@ func (s *ExpenseServiceImpl) CreatePayment(ctx context.Context, input CreatePaym
 	if err != nil {
 		return domainexpense.Expense{}, err
 	}
-	created, err := s.repository.CreateExpense(ctx, prepared.expense, record)
+	created, err := s.repository.CreateExpense(ctx, prepared.expense, nil, record)
 	if err != nil {
 		return domainexpense.Expense{}, fmt.Errorf("create payment: %w", err)
 	}
@@ -646,21 +643,14 @@ func (s *ExpenseServiceImpl) syncSchedule(ctx context.Context, actorID uuid.UUID
 	schedule, err := s.schedules.GetActiveScheduleByTemplate(ctx, expense.ID)
 	switch {
 	case errors.Is(err, domainexpense.ErrScheduleNotFound):
-		if !repeat.Active() {
+		scheduleInput, inputErr := newScheduleInput(actorID, expense, repeat, now)
+		if inputErr != nil {
+			return false, inputErr
+		}
+		if scheduleInput == nil {
 			return false, nil
 		}
-		scheduleID, idErr := uuid.NewV7()
-		if idErr != nil {
-			return false, fmt.Errorf("new schedule id: %w", idErr)
-		}
-		if _, createErr := s.schedules.CreateSchedule(ctx, domainexpense.ScheduleInput{
-			ID:                scheduleID,
-			TemplateExpenseID: expense.ID,
-			Frequency:         repeat,
-			NextDate:          repeat.Next(expense.Date),
-			CreatedByUserID:   actorID,
-			CreatedAt:         now,
-		}); createErr != nil {
+		if _, createErr := s.schedules.CreateSchedule(ctx, *scheduleInput); createErr != nil {
 			return false, fmt.Errorf("create recurring schedule: %w", createErr)
 		}
 		return true, nil
@@ -675,6 +665,27 @@ func (s *ExpenseServiceImpl) syncSchedule(ctx context.Context, actorID uuid.UUID
 	}
 
 	return false, nil
+}
+
+// newScheduleInput builds the recurring schedule a template expense needs, or
+// nil when the expense does not repeat.
+func newScheduleInput(actorID uuid.UUID, expense domainexpense.Expense, repeat domainexpense.Repeat, now time.Time) (*domainexpense.ScheduleInput, error) {
+	if !repeat.Active() {
+		return nil, nil
+	}
+	scheduleID, err := uuid.NewV7()
+	if err != nil {
+		return nil, fmt.Errorf("new schedule id: %w", err)
+	}
+
+	return &domainexpense.ScheduleInput{
+		ID:                scheduleID,
+		TemplateExpenseID: expense.ID,
+		Frequency:         repeat,
+		NextDate:          repeat.Next(expense.Date),
+		CreatedByUserID:   actorID,
+		CreatedAt:         now,
+	}, nil
 }
 
 func (s *ExpenseServiceImpl) stopScheduleFor(ctx context.Context, expenseID uuid.UUID, now time.Time) error {

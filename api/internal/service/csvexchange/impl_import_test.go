@@ -155,6 +155,56 @@ func TestImportReconstructsExpensesAndPayments(t *testing.T) {
 	}
 }
 
+func TestImportReconstructsRowWhereEveryonePaidTheirOwnShare(t *testing.T) {
+	t.Parallel()
+
+	service, expenses, groups := newTestService(t)
+	expectGroup(t, groups, me(), lisbonGroup())
+
+	expenses.EXPECT().CreateExpenses(mock.Anything, mock.MatchedBy(func(inputs []domainexpense.Expense) bool {
+		return cmp.Equal([]domainexpense.Expense{{
+			ID:          expenseID,
+			Kind:        domainexpense.KindExpense,
+			GroupID:     groupID,
+			Description: "Everyone paid their own share",
+			Category:    domaincategory.Dining,
+			Currency:    "EUR",
+			TotalMinor:  6000,
+			SplitMethod: domainsplit.MethodExact,
+			Date:        time.Date(2026, time.September, 2, 0, 0, 0, 0, time.UTC),
+			Repeat:      domainexpense.RepeatNone,
+			Payers: []domainexpense.Payer{
+				{Person: domainuser.User{ID: alexID}, PaidMinor: 2000},
+				{Person: domainuser.User{ID: meID}, PaidMinor: 2000},
+				{Person: domainuser.User{ID: grandmaID}, PaidMinor: 2000},
+			},
+			Shares: []domainexpense.Share{
+				{Person: domainuser.User{ID: meID}, OwedMinor: 2000, Value: "2000"},
+				{Person: domainuser.User{ID: alexID}, OwedMinor: 2000, Value: "2000"},
+				{Person: domainuser.User{ID: grandmaID}, OwedMinor: 2000, Value: "2000"},
+			},
+			CreatedBy: domainuser.User{ID: meID},
+			UpdatedBy: domainuser.User{ID: meID},
+			CreatedAt: testNow,
+			UpdatedAt: testNow,
+		}}, inputs)
+	}), mock.Anything).Return(nil)
+
+	imported, err := service.Import(testCtx, ImportInput{
+		Actor:   me(),
+		GroupID: groupID,
+		File: strings.NewReader("Date,Description,Category,Cost,Currency,Alex Chen,Dev User,Jordan Blake\n" +
+			"2026-09-02,Everyone paid their own share,Dining out,60.00,EUR,0.00,0.00,0.00\n"),
+		Mapping: []ColumnMapping{
+			{Column: "Alex Chen", PersonID: alexID},
+			{Column: "Dev User", PersonID: meID},
+			{Column: "Jordan Blake", PersonID: grandmaID},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, ImportOutput{ImportedCount: 1}, imported)
+}
+
 func TestImportCreatesOnePlaceholderPerMappedColumn(t *testing.T) {
 	t.Parallel()
 
@@ -256,13 +306,6 @@ func TestImportErrors(t *testing.T) {
 			mapping: bothColumns,
 			wantErr: ErrInvalidRow,
 			wantMsg: "line 2: nets add up to 10.00, not zero",
-		},
-		{
-			name:    "nobody paid",
-			file:    header + "2026-09-02,Dinner,Dining out,60.00,EUR,0.00,0.00\n",
-			mapping: bothColumns,
-			wantErr: ErrInvalidRow,
-			wantMsg: "line 2: no one paid for this row",
 		},
 		{
 			name: "payment with two senders",

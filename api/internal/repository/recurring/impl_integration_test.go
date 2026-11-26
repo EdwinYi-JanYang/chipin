@@ -111,7 +111,7 @@ func (f *fixture) storeTemplate(t *testing.T, template domainexpense.Expense) do
 
 	activityID := mustV7(t)
 	total := template.TotalMinor
-	created, err := f.expenses.CreateExpense(context.Background(), template, domainactivity.NewActivity{
+	created, err := f.expenses.CreateExpense(context.Background(), template, nil, domainactivity.NewActivity{
 		ID:          activityID,
 		ActorUserID: f.alex.ID,
 		Kind:        domainactivity.KindExpenseCreated,

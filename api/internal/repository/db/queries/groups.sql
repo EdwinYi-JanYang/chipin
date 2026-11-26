@@ -191,6 +191,22 @@ JOIN (
     WHERE a.user_id = sqlc.arg(claimer_id)::uuid
 ) claimer_expenses ON claimer_expenses.expense_id = placeholder_expenses.expense_id;
 
+-- name: ReactivateClaimedGroupMemberships :exec
+-- A claimer who once left the group keeps a removed membership row. Reactivating
+-- it makes the claim keep them an active member instead of leaving them removed;
+-- MoveGroupMemberships then drops the placeholder's duplicate row.
+UPDATE group_members claimer
+SET removed_at = NULL
+WHERE claimer.user_id = sqlc.arg(claimer_id)::uuid
+  AND claimer.removed_at IS NOT NULL
+  AND EXISTS (
+      SELECT 1
+      FROM group_members placeholder
+      WHERE placeholder.group_id = claimer.group_id
+        AND placeholder.user_id = sqlc.arg(placeholder_id)::uuid
+        AND placeholder.removed_at IS NULL
+  );
+
 -- name: MoveGroupMemberships :exec
 -- Duplicate rows are dropped before the update so the merge never violates the
 -- (group_id, user_id) primary key.

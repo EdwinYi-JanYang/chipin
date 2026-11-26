@@ -31,13 +31,19 @@ func NewExpenseRepository(queries *sqlc.Queries, transactor repositorydb.Transac
 }
 
 // CreateExpense stores the expense, its payers, shares and items, the
-// friendships a direct expense creates, and its activity in one transaction.
-func (r *ExpenseRepositoryImpl) CreateExpense(ctx context.Context, input domainexpense.Expense, record domainactivity.NewActivity) (domainexpense.Expense, error) {
+// friendships a direct expense creates, its recurring schedule when it repeats,
+// and its activity in one transaction.
+func (r *ExpenseRepositoryImpl) CreateExpense(ctx context.Context, input domainexpense.Expense, schedule *domainexpense.ScheduleInput, record domainactivity.NewActivity) (domainexpense.Expense, error) {
 	var created domainexpense.Expense
 
 	txErr := r.transactor.InTx(ctx, r.queries, func(queries *sqlc.Queries) error {
 		if err := insertExpense(ctx, queries, input); err != nil {
 			return err
+		}
+		if schedule != nil {
+			if err := attachSchedule(ctx, queries, input.ID, *schedule); err != nil {
+				return err
+			}
 		}
 		if err := r.record(ctx, queries, record); err != nil {
 			return err
@@ -732,6 +738,24 @@ func insertExpense(ctx context.Context, queries *sqlc.Queries, input domainexpen
 	}
 
 	return nil
+}
+
+func attachSchedule(ctx context.Context, queries *sqlc.Queries, expenseID uuid.UUID, schedule domainexpense.ScheduleInput) error {
+	if _, err := queries.CreateRecurringSchedule(ctx, sqlc.CreateRecurringScheduleParams{
+		ID:                pgtypeUUID(schedule.ID),
+		TemplateExpenseID: pgtypeUUID(schedule.TemplateExpenseID),
+		Frequency:         string(schedule.Frequency),
+		NextDate:          schedule.NextDate,
+		CreatedByUserID:   pgtypeUUID(schedule.CreatedByUserID),
+		CreatedAt:         pgtypeTimestamptz(schedule.CreatedAt),
+	}); err != nil {
+		return err
+	}
+
+	return queries.SetExpenseRecurringSchedule(ctx, sqlc.SetExpenseRecurringScheduleParams{
+		RecurringScheduleID: pgtypeUUID(schedule.ID),
+		ID:                  pgtypeUUID(expenseID),
+	})
 }
 
 func insertExpenseRows(ctx context.Context, queries *sqlc.Queries, input domainexpense.Expense) error {

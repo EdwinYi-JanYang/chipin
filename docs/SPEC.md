@@ -266,8 +266,10 @@ subject_person: Person | null }, my_effect_minor, created_at, read }`.
   `[{ column, person_id } | { column, create_placeholder_name }]` → `{ imported_count }`.
   Reconstruction per row with cost C and nets n_i: category `Payment` → a payment from the
   positive to the negative person. Otherwise payers are the people with n_i > 0, each paying
-  `Allocate(C, n_i)`, and every person's `owed = paid − n_i` (exact split). All rows in one
-  transaction; one `expense_created` activity summarising the import.
+  `Allocate(C, n_i)`, and every person's `owed = paid − n_i` (exact split). When every n_i is
+  0 (each person paid their own share), every person with a value in the row is both payer and
+  participant, each paying and owing `Allocate(C, equal)`, so balances are unchanged. All rows
+  in one transaction; one `expense_created` activity summarising the import.
 
 ## MCP (`/mcp`)
 

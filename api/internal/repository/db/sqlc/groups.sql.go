@@ -607,6 +607,33 @@ func (q *Queries) MoveGroupMemberships(ctx context.Context, arg MoveGroupMembers
 	return err
 }
 
+const reactivateClaimedGroupMemberships = `-- name: ReactivateClaimedGroupMemberships :exec
+UPDATE group_members claimer
+SET removed_at = NULL
+WHERE claimer.user_id = $1::uuid
+  AND claimer.removed_at IS NOT NULL
+  AND EXISTS (
+      SELECT 1
+      FROM group_members placeholder
+      WHERE placeholder.group_id = claimer.group_id
+        AND placeholder.user_id = $2::uuid
+        AND placeholder.removed_at IS NULL
+  )
+`
+
+type ReactivateClaimedGroupMembershipsParams struct {
+	ClaimerID     pgtype.UUID `json:"claimer_id"`
+	PlaceholderID pgtype.UUID `json:"placeholder_id"`
+}
+
+// A claimer who once left the group keeps a removed membership row. Reactivating
+// it makes the claim keep them an active member instead of leaving them removed;
+// MoveGroupMemberships then drops the placeholder's duplicate row.
+func (q *Queries) ReactivateClaimedGroupMemberships(ctx context.Context, arg ReactivateClaimedGroupMembershipsParams) error {
+	_, err := q.db.Exec(ctx, reactivateClaimedGroupMemberships, arg.ClaimerID, arg.PlaceholderID)
+	return err
+}
+
 const reassignActivityActors = `-- name: ReassignActivityActors :exec
 UPDATE activities
 SET actor_user_id = $1::uuid

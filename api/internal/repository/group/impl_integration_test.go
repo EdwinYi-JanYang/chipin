@@ -380,6 +380,40 @@ func TestGroupRepositoryClaimPlaceholder(t *testing.T) {
 	require.True(t, readAt.Valid)
 }
 
+func TestGroupRepositoryClaimPlaceholderReactivatesRemovedMembership(t *testing.T) {
+	t.Parallel()
+
+	repository, pool := newTestRepository(t)
+	insertUser(t, pool, ownerID, "Owner", "owner@example.com", "google-owner")
+	insertUser(t, pool, placeholderID, "Grandma", "", "")
+	insertUser(t, pool, claimerID, "Grandma Real", "grandma@example.com", "google-grandma")
+	insertGroupRow(t, pool, groupID, "Flat", "invite-token", ownerID, now, nil)
+	insertGroupMember(t, pool, groupID, ownerID)
+	insertGroupMember(t, pool, groupID, placeholderID)
+	_, err := pool.Exec(t.Context(),
+		"INSERT INTO group_members (group_id, user_id, joined_at, removed_at) VALUES ($1, $2, $3, $4)",
+		groupID, claimerID, now.Add(-48*time.Hour), now.Add(-24*time.Hour),
+	)
+	require.NoError(t, err)
+
+	claimed, err := repository.ClaimPlaceholder(t.Context(), domaingroup.Claim{
+		GroupID: groupID, ClaimerID: claimerID, PlaceholderID: placeholderID, ActorUserID: claimerID, ClaimedAt: now,
+	})
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff([]string{"Grandma Real", "Owner"}, memberNames(claimed.Members)))
+
+	var activeClaimerRows int
+	require.NoError(t, pool.QueryRow(t.Context(),
+		"SELECT count(*) FROM group_members WHERE group_id = $1 AND user_id = $2 AND removed_at IS NULL",
+		groupID, claimerID,
+	).Scan(&activeClaimerRows))
+	require.Equal(t, 1, activeClaimerRows)
+
+	var placeholderRows int
+	require.NoError(t, pool.QueryRow(t.Context(), "SELECT count(*) FROM group_members WHERE user_id = $1", placeholderID).Scan(&placeholderRows))
+	require.Zero(t, placeholderRows)
+}
+
 func TestGroupRepositoryClaimPlaceholderRejectsClaimerAlreadyMember(t *testing.T) {
 	t.Parallel()
 

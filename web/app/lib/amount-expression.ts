@@ -53,13 +53,16 @@ const divide = (left: Fraction, right: Fraction): ParseOutcome => {
     return fail("divide_by_zero", "Can't divide by zero.")
   }
 
-  return {
-    ok: true,
-    value: {
-      denominator: left.denominator * right.numerator,
-      numerator: left.numerator * right.denominator,
-    },
+  const numerator = left.numerator * right.denominator
+  const denominator = left.denominator * right.numerator
+  if (denominator < 0n) {
+    return {
+      ok: true,
+      value: { denominator: -denominator, numerator: -numerator },
+    }
   }
+
+  return { ok: true, value: { denominator, numerator } }
 }
 
 // Exact decimal arithmetic: every operand becomes a rational bigint pair, so

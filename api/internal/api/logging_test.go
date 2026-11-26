@@ -260,10 +260,12 @@ func TestRequestLoggingMiddlewareTruncatesLargeBodies(t *testing.T) {
 		body, err := io.ReadAll(r.Body)
 		require.NoError(t, err)
 		handlerBody = string(body)
+		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte(largeResponseBody))
 	})
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/import", strings.NewReader(largeRequestBody))
+	req.Header.Set("Content-Type", "text/plain")
 	rec := httptest.NewRecorder()
 
 	router.ServeHTTP(rec, req)
@@ -291,6 +293,78 @@ func TestRequestLoggingMiddlewareTruncatesLargeBodies(t *testing.T) {
 			"status":                  int64(http.StatusOK),
 		},
 	}, record, ignoreDurationMS))
+}
+
+func TestRequestLoggingMiddlewareStreamsLargeRequestBodyToHandler(t *testing.T) {
+	handler := newCaptureHandler()
+
+	previousDefault := slog.Default()
+	slog.SetDefault(slog.New(handler))
+	t.Cleanup(func() {
+		slog.SetDefault(previousDefault)
+	})
+
+	requestBody := strings.Repeat("r", logBodyLimit*4)
+	body := &countingReadCloser{reader: strings.NewReader(requestBody)}
+	var readsBeforeHandler int
+	var handlerBody string
+
+	router := chi.NewRouter()
+	router.Use(requestLoggingMiddleware)
+	router.Post("/v1/import", func(w http.ResponseWriter, r *http.Request) {
+		readsBeforeHandler = body.read
+		copied, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		handlerBody = string(copied)
+		w.WriteHeader(http.StatusOK)
+	})
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/import", body)
+	req.Header.Set("Content-Type", "text/plain")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	require.Equal(t, requestBody, handlerBody)
+	require.LessOrEqual(t, readsBeforeHandler, logBodyLimit+1)
+
+	records := handler.Records()
+	require.Len(t, records, 1)
+
+	logged, ok := records[0].Attrs["request_body"].(string)
+	require.True(t, ok)
+	require.Len(t, logged, logBodyLimit)
+	require.Equal(t, true, records[0].Attrs["request_body_truncated"])
+}
+
+func TestRequestLoggingMiddlewareOmitsUnparsableJSONBody(t *testing.T) {
+	handler := newCaptureHandler()
+
+	previousDefault := slog.Default()
+	slog.SetDefault(slog.New(handler))
+	t.Cleanup(func() {
+		slog.SetDefault(previousDefault)
+	})
+
+	router := chi.NewRouter()
+	router.Use(requestLoggingMiddleware)
+	router.Post("/v1/auth/api-keys", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.WriteHeader(http.StatusBadRequest)
+	})
+
+	requestBody := `{"name":"Claude Code","token":"session-token"`
+	req := httptest.NewRequest(http.MethodPost, "/v1/auth/api-keys", strings.NewReader(requestBody))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(httptest.NewRecorder(), req)
+
+	records := handler.Records()
+	require.Len(t, records, 1)
+
+	logged, ok := records[0].Attrs["request_body"].(string)
+	require.True(t, ok)
+	require.Equal(t, "[unparsed body omitted, 45 bytes]", logged)
+	require.NotContains(t, logged, "session-token")
 }
 
 func TestRequestLoggingMiddlewareLogsSeparateUnhandledErrorRecordFor500(t *testing.T) {
@@ -380,6 +454,22 @@ func TestRequestLoggingMiddlewareSkipsHealthz(t *testing.T) {
 
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Empty(t, handler.Records())
+}
+
+type countingReadCloser struct {
+	reader io.Reader
+	read   int
+}
+
+func (c *countingReadCloser) Read(p []byte) (int, error) {
+	n, err := c.reader.Read(p)
+	c.read += n
+
+	return n, err
+}
+
+func (c *countingReadCloser) Close() error {
+	return nil
 }
 
 type capturedRecord struct {
