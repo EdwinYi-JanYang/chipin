@@ -92,7 +92,7 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           working-directory: ./api
-          version-file: api/.golangci-lint-version
+          version-file: .golangci-lint-version
 
       - name: Check generated sqlc code and OpenAPI spec are current
         run: |
