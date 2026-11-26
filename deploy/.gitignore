@@ -1,0 +1,4 @@
+# The committed templates are meant to be copied to .env, .env.api and .env.web.
+!.env.example
+!.env.api.example
+!.env.web.example

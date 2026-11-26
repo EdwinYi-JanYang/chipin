@@ -1,18 +1,19 @@
 # syntax=docker/dockerfile:1.7
 
+# The build context is the repository root, so every path below is api/-prefixed.
 FROM golang:1.26-bookworm AS builder
 WORKDIR /app
 
-COPY go.mod go.sum ./
+COPY api/go.mod api/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 RUN --mount=type=cache,target=/go/pkg/mod \
   --mount=type=cache,target=/root/.cache/go-build \
   GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.27.0
 
-COPY . .
+COPY api/ ./
 RUN --mount=type=cache,target=/go/pkg/mod \
   --mount=type=cache,target=/root/.cache/go-build \
-  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o /out/chipin-api ./cmd/api
+  CGO_ENABLED=0 go build -o /out/chipin-api ./cmd/api
 
 FROM debian:bookworm-slim AS runner
 RUN apt-get update \
@@ -22,7 +23,7 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=builder /out/chipin-api /usr/local/bin/chipin-api
 COPY --from=builder /out/goose /usr/local/bin/goose
-COPY migrations ./migrations
+COPY --from=builder /app/migrations ./migrations
 
 EXPOSE 8080
 CMD ["chipin-api"]
