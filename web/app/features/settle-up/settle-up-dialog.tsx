@@ -67,6 +67,17 @@ function PersonSelect({
   people,
   value,
 }: PickerRowProps) {
+  const nameCounts = new Map<string, number>()
+  for (const person of people) {
+    nameCounts.set(person.name, (nameCounts.get(person.name) ?? 0) + 1)
+  }
+  const optionLabel = (person: Person) => {
+    const name = displayName(person, meId)
+    const duplicated = (nameCounts.get(person.name) ?? 0) > 1
+    return duplicated && person.id !== meId && person.email
+      ? `${name} (${person.email})`
+      : name
+  }
   return (
     <label className="block space-y-1">
       <span className="text-muted-foreground text-xs">{label}</span>
@@ -80,7 +91,7 @@ function PersonSelect({
           .filter((person) => person.id !== disabledId)
           .map((person) => (
             <option key={person.id} value={person.id}>
-              {displayName(person, meId)}
+              {optionLabel(person)}
             </option>
           ))}
       </select>
@@ -140,11 +151,10 @@ export function SettleUpDialog({
     if (me) {
       map.set(me.id, me)
     }
-    for (const friend of friends) {
-      map.set(friend.id, friend)
-    }
-    for (const member of contextGroup?.members ?? []) {
-      map.set(member.id, member)
+    for (const person of contextGroup
+      ? (contextGroup.members ?? [])
+      : friends) {
+      map.set(person.id, person)
     }
     return [...map.values()].sort((left, right) =>
       left.name.localeCompare(right.name)
@@ -433,36 +443,42 @@ export function SettleUpDialog({
                 </div>
               ) : null}
 
-              <div className="grid grid-cols-2 gap-2">
-                <label className="block space-y-1">
-                  <span className="block text-muted-foreground text-xs">
-                    Date
-                  </span>
+              <div className="space-y-1">
+                <label
+                  className="block text-muted-foreground text-xs"
+                  htmlFor="settle-up-date"
+                >
+                  Date
+                </label>
+                <div className="flex flex-wrap items-center gap-1">
                   <input
                     aria-label="Payment date"
-                    className="h-10 w-full rounded-md border border-input bg-card px-2 text-sm"
+                    className="h-10 min-w-0 flex-1 basis-36 appearance-none rounded-md border border-input bg-card px-2 text-sm"
+                    id="settle-up-date"
                     onChange={(event) => setDate(event.target.value)}
                     type="date"
                     value={date}
                   />
-                </label>
-                <div className="flex items-end gap-1 pb-0.5">
-                  <Button
-                    onClick={() => setDate(today)}
-                    size="xs"
-                    type="button"
-                    variant={date === today ? "secondary" : "ghost"}
-                  >
-                    Today
-                  </Button>
-                  <Button
-                    onClick={() => setDate(offsetDateISO(-1))}
-                    size="xs"
-                    type="button"
-                    variant={date === offsetDateISO(-1) ? "secondary" : "ghost"}
-                  >
-                    Yesterday
-                  </Button>
+                  <div className="flex shrink-0 gap-1">
+                    <Button
+                      onClick={() => setDate(today)}
+                      size="xs"
+                      type="button"
+                      variant={date === today ? "secondary" : "ghost"}
+                    >
+                      Today
+                    </Button>
+                    <Button
+                      onClick={() => setDate(offsetDateISO(-1))}
+                      size="xs"
+                      type="button"
+                      variant={
+                        date === offsetDateISO(-1) ? "secondary" : "ghost"
+                      }
+                    >
+                      Yesterday
+                    </Button>
+                  </div>
                 </div>
               </div>
 
