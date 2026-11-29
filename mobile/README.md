@@ -18,7 +18,13 @@ product as the web app in `web/`.
   through the share sheet, archive and delete.
 - **Expenses** — add and edit with any of the six split methods, multiple payers,
   itemized lines, notes, a receipt photo or PDF, comments and history, and delete
-  with undo. Search filters by group, person, category, kind and dates.
+  with undo. Search filters by group, person, category, kind (expenses, payments,
+  conversions) and dates.
+- **Currency** — converted totals (`≈ CA$12.34` with the rates date) on balances,
+  friends and groups, and an approximate converted amount on expenses in another
+  currency. Preview, confirm and undo a conversion of a group's balances or a
+  friend's direct balance to one currency; the recorded conversion shows in the
+  expense list and in activity, and opens its own detail with undo and restore.
 - **People** — friends with their balances, why a balance exists, settle up with a
   suggestion or a manual payment, reminders, add and remove friends, and joining a
   group from an invite link or token.
@@ -28,6 +34,17 @@ product as the web app in `web/`.
   Splitwise CSV import with a person mapping step, CSV export through the share
   sheet, agent connections (create, rename and revoke API keys) with MCP snippets,
   plus the server address, changing the server and signing out.
+
+### Platform differences
+
+Features ship on web and mobile together (see [`AGENTS.md`](../AGENTS.md)). These are the
+deliberate exceptions:
+
+- **Theme switch** — web only. The app follows the system light or dark setting.
+- **Group charts** — web only. The app shows a category list, because it has no chart
+  library.
+- **Agent claim page** — web only. An agent's sign-in link opens in a browser.
+- **Receipt camera and share sheet** — mobile only. The web app uploads files and copies links.
 
 ## Requirements
 

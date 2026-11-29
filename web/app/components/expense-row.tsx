@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query"
-import { HandCoins, Repeat, RotateCcw } from "lucide-react"
+import { ArrowLeftRight, HandCoins, Repeat, RotateCcw } from "lucide-react"
 import type { ReactNode } from "react"
 import { Link, useLocation } from "react-router"
 import { toast } from "sonner"
@@ -7,8 +7,13 @@ import { toast } from "sonner"
 import { CategoryIcon } from "~/components/category-icon"
 import { Money } from "~/components/money"
 import { Button } from "~/components/ui/button"
+import { ApproxAmount } from "~/features/conversion/approx-amount"
+import { expenseConvertedAmount } from "~/features/conversion/conversion"
 import { expenseEffect } from "~/features/expenses/expense-effect"
-import { usePostV1ExpensesByExpenseIdRestore } from "~/generated/api/client"
+import {
+  usePostV1ConversionsByConversionIdRestore,
+  usePostV1ExpensesByExpenseIdRestore,
+} from "~/generated/api/client"
 import type { Expense } from "~/generated/api/model"
 import { formatMoney } from "~/lib/money"
 import { displayName, midSentenceName } from "~/lib/person-name"
@@ -51,30 +56,43 @@ const payerNames = (expense: Expense, meId: string) => {
   return `${names[0]} and ${names.length - 1} others`
 }
 
-function RestoreExpense({ expenseId }: { expenseId: string }) {
+type RestoreTarget =
+  | { conversionId: string; kind: "conversion" }
+  | { expenseId: string; kind: "expense" }
+
+function Restore({ target }: { target: RestoreTarget }) {
   const queryClient = useQueryClient()
-  const restore = usePostV1ExpensesByExpenseIdRestore()
+  const expenseRestore = usePostV1ExpensesByExpenseIdRestore()
+  const conversionRestore = usePostV1ConversionsByConversionIdRestore()
+  const conversion = target.kind === "conversion"
+
+  const callbacks = {
+    onError: (error: Error) =>
+      toast.error(
+        error.message !== ""
+          ? error.message
+          : `ChipIn couldn't restore that ${conversion ? "conversion" : "expense"}.`
+      ),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries()
+      toast.success(conversion ? "Conversion restored" : "Expense restored")
+    },
+  }
 
   return (
     <Button
-      disabled={restore.isPending}
+      disabled={
+        conversion ? conversionRestore.isPending : expenseRestore.isPending
+      }
       onClick={() => {
-        restore.mutate(
-          { expenseId },
-          {
-            onError: (error) => {
-              toast.error(
-                error instanceof Error && error.message !== ""
-                  ? error.message
-                  : "ChipIn couldn't restore that expense."
-              )
-            },
-            onSuccess: async () => {
-              await queryClient.invalidateQueries()
-              toast.success("Expense restored")
-            },
-          }
-        )
+        if (target.kind === "conversion") {
+          conversionRestore.mutate(
+            { conversionId: target.conversionId },
+            callbacks
+          )
+          return
+        }
+        expenseRestore.mutate({ expenseId: target.expenseId }, callbacks)
       }}
       size="xs"
       variant="outline"
@@ -105,12 +123,54 @@ export function ExpenseRow({
     .filter(Boolean)
     .join(" · ")
 
+  if (expense.kind === "conversion") {
+    return (
+      <RowFrame
+        deleted={deleted}
+        href={href}
+        restore={
+          expense.conversion_id ? (
+            <Restore
+              target={{
+                conversionId: expense.conversion_id,
+                kind: "conversion",
+              }}
+            />
+          ) : null
+        }
+      >
+        <ArrowLeftRight className="size-4 shrink-0 text-muted-foreground" />
+        <span className="min-w-0 flex-1">
+          <span
+            className={cn(
+              "block truncate font-medium text-sm",
+              deleted && "text-muted-foreground line-through"
+            )}
+          >
+            {expense.description}
+          </span>
+          <span className="block truncate text-muted-foreground text-xs">
+            {context}
+          </span>
+        </span>
+      </RowFrame>
+    )
+  }
+
+  const converted = expenseConvertedAmount(expense.converted)
+
   if (expense.kind === "payment") {
     const [from, to] = expense.payers ?? []
     const receiver = expense.shares?.[0]
 
     return (
-      <RowFrame deleted={deleted} expenseId={expense.id} href={href}>
+      <RowFrame
+        deleted={deleted}
+        href={href}
+        restore={
+          <Restore target={{ expenseId: expense.id, kind: "expense" }} />
+        }
+      >
         <HandCoins className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 flex-1 truncate text-sm">
           <span className="font-medium">{displayName(from?.person, meId)}</span>{" "}
@@ -121,6 +181,9 @@ export function ExpenseRow({
           <span className="font-mono">
             {formatMoney(expense.total_minor, expense.currency)}
           </span>
+          {converted ? (
+            <ApproxAmount className="ml-1" converted={converted} />
+          ) : null}
           <span className="text-muted-foreground"> · {context}</span>
         </span>
       </RowFrame>
@@ -130,7 +193,11 @@ export function ExpenseRow({
   const effect = expenseEffect(expense, meId)
 
   return (
-    <RowFrame deleted={deleted} expenseId={expense.id} href={href}>
+    <RowFrame
+      deleted={deleted}
+      href={href}
+      restore={<Restore target={{ expenseId: expense.id, kind: "expense" }} />}
+    >
       <CategoryIcon category={expense.category} />
       <span className="min-w-0 flex-1">
         <span
@@ -149,7 +216,12 @@ export function ExpenseRow({
         </span>
         <span className="block truncate text-muted-foreground text-xs">
           {payerNames(expense, meId)} paid{" "}
-          {formatMoney(expense.total_minor, expense.currency)} · {context}
+          {formatMoney(expense.total_minor, expense.currency)}
+          {converted ? (
+            <ApproxAmount className="ml-1" converted={converted} />
+          ) : null}
+          {" · "}
+          {context}
         </span>
       </span>
       {deleted || effect === null ? null : effect.tone === "muted" ? (
@@ -176,13 +248,13 @@ export function ExpenseRow({
 function RowFrame({
   children,
   deleted,
-  expenseId,
   href,
+  restore,
 }: {
   children: ReactNode
   deleted: boolean
-  expenseId: string
   href: string
+  restore: ReactNode
 }) {
   if (!deleted) {
     return (
@@ -198,7 +270,7 @@ function RowFrame({
         {children}
       </Link>
       <span className="shrink-0 text-muted-foreground text-xs">deleted</span>
-      <RestoreExpense expenseId={expenseId} />
+      {restore}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 # ChipIn product and API specification
 
 This file is the contract between the API, the web app and the MCP server. The schema lives in
-`api/migrations/00001_init.sql`. Domain words are defined in `CONTEXT.md`.
+`api/migrations` (`00001_init.sql` is the base schema). Domain words are defined in `CONTEXT.md`.
 
 ## Principles
 
@@ -10,6 +10,8 @@ This file is the contract between the API, the web app and the MCP server. The s
   comes from `internal/domain/money` (JPY 0, KWD/BHD/JOD/OMR/TND 3, everything else 2).
 - REST JSON is snake_case. Amounts on REST are `*_minor` integers. MCP accepts and returns
   decimal strings (`"12.34"`) and converts at its edge.
+- A nested value that may be unavailable (`converted`) is left out of the JSON instead of being
+  sent as `null`, so a client reads `undefined`/absent.
 - IDs are UUIDv7.
 - Every list endpoint that can grow uses cursor pagination (`cursor`, `limit`, response
   `next_cursor`), like money-tracker.
@@ -81,6 +83,43 @@ Inputs are ledger entries (non-deleted expenses and payments) with payers and sh
 
 These definitions make the friend view, group view and dashboard agree.
 
+## Currency conversions (`internal/domain/conversion`)
+
+A conversion is a recorded, undoable action that moves a scope's balances into one currency. Two
+scopes: a group (every member's net in that group) and a direct friendship (`person_id`, the direct
+balance with that friend alone: group entries excluded, and of a group-less expense that names more
+people only the edges between the two of them). `Plan` reads a scope the way the balance view
+does: a simplified group's settle-up debts, another group's netted pairwise expense edges, and the
+netted direct edges between the friendship's two people. A conversion therefore never moves a
+balance either of them holds with a third person. Those debts, the target currency and the FX
+gateway's rates (base = each converted currency, quoted into the target) drive the plan:
+
+- For every converted currency c (any currency with a debt other than the target), one zero-sum
+  entry in c per pairwise debt: the person who owes pays the amount and the person who is owed takes
+  it, so the entry reverses that debt. A conversion therefore leaves no pairwise debt behind in a
+  source currency, in the group balances, in the friend balances that come from the group and in
+  settle-up, whether the group simplifies debts or keeps every pair.
+- One entry in the target: every person's exact converted value (`net × rate`, in target minor
+  units) is rounded half away from zero, then single minor units move so the entry is zero-sum
+  again: units leave the most over-rounded people first and reach the most under-rounded people
+  first, ties to the lower person id. If every converted value rounds to zero the entry is skipped.
+- Every person in the scope with a non-zero converted-currency net appears once with their balance
+  per converted currency (`from`) and their resulting balance in the target currency (`to`), which
+  includes any balance they already had in that currency.
+
+The write reads the scope's balances and plans inside one transaction that holds an advisory lock on
+the scope (the group id, or the two people of a friendship, in either order), so two conversions of
+one scope cannot both move the same balances. A request carries no preview, so the write always
+plans from the read it locked; a second conversion of an already settled scope finds nothing to
+convert (422). Undo and restore take the same lock.
+
+Stored as ledger entries of `kind = 'conversion'` (one row per entry) in the `expenses` table,
+linked by `conversion_id` to a `currency_conversions` row: id, group or the person pair, target
+currency, the decimal quotes used, the quote date, the `legs` snapshot, the `primary_expense_id`
+lists show, creator and timestamps (`deleted_at` for undo). Like payments, conversion rows affect
+balances but are not spending: `GET /v1/insights`, `GET /v1/groups/{id}/totals` and the CSV export
+leave them out of cost and spending figures.
+
 ## Categories (`internal/domain/category`)
 
 Fixed list, each with `id`, `label`, `section` (section id), `section_label`, `icon` (lucide icon name). Section ids: `food`, `home`, `transport`, `travel`, `life`, `entertainment`, `other`.
@@ -101,8 +140,9 @@ gas/petrol/fuel→fuel, rent→rent, hydro/electric/water bill→utilities. Unkn
 ## Activity kinds (`internal/domain/activity`)
 
 `expense_created`, `expense_updated`, `expense_deleted`, `expense_restored`, `comment_added`,
-`payment_recorded`, `payment_updated`, `group_created`, `group_updated`, `member_added`,
-`member_removed`, `member_joined`, `placeholder_claimed`, `reminder_sent`.
+`payment_recorded`, `payment_updated`, `currency_converted`, `conversion_deleted`,
+`conversion_restored`, `group_created`, `group_updated`, `member_added`, `member_removed`,
+`member_joined`, `placeholder_claimed`, `reminder_sent`.
 
 Payload (one Go struct, all fields optional, stored as JSONB):
 `expense_description`, `total_minor`, `currency`, `changed_fields []string`, `comment_body`,
@@ -110,7 +150,11 @@ Payload (one Go struct, all fields optional, stored as JSONB):
 
 Recipients: for expense/payment/comment kinds, the union of payers and participants before and
 after the change, plus all current group members for group expenses. For group kinds, current
-group members. For reminders, the reminded person. The actor is a recipient with `read_at` set.
+group members. For `currency_converted`, `conversion_deleted` and `conversion_restored`, everyone
+whose balance the conversion changed; their `expense_id` is the conversion's primary ledger row
+and their payload carries the target `currency` (with the converted `total_minor` moved into it for
+`currency_converted`). For reminders, the reminded person. The actor is a recipient with
+`read_at` set.
 `via_agent` is true when the request authenticated with an API key issued through agent
 registration or any API key (both are non-browser).
 
@@ -162,7 +206,11 @@ members: [GroupMember], invite_url }`. `GroupMember`: `Person` + `default_weight
   (name-only placeholders in the group). Requires sign-in.
 - `POST /v1/invites/{token}/accept` `{ claim_person_id? }` → `Group`. Claiming merges the
   placeholder into me: every row that references the placeholder now references me, then the
-  placeholder row is deleted, in one transaction. Already a member → returns the group.
+  placeholder row is deleted, in one transaction. Recorded conversions move too: one between the
+  placeholder and someone else belongs to me afterwards (its `legs` snapshot names me), and one
+  between the placeholder and me is dropped, because the merge leaves it moving nothing between one
+  person and themselves. Already a member → returns the group. A sign-in that claims a placeholder
+  by email updates that row in place, so the person id and every conversion stay as they are.
 
 ### Expenses and payments
 
@@ -196,13 +244,28 @@ payer or participant, and all people become friends of each other.
 `Expense`: `{ id, kind, group_id, group_name, description, category, currency, total_minor,
 date, notes, split_method, extras_minor, payers: [{ person: Person, paid_minor }],
 shares: [{ person: Person, owed_minor, value }], items: [{ id, name, amount_minor, person_ids }],
-repeat, recurring_schedule_id, receipt_url, comment_count, my_effect_minor,
-created_by: Person, updated_by: Person, created_at, updated_at, deleted_at }`.
+repeat, recurring_schedule_id, receipt_url, comment_count, my_effect_minor, conversion_id,
+rates_date, converted, created_by: Person, updated_by: Person, created_at, updated_at, deleted_at }`.
 `my_effect_minor` = my paid − my owed (positive: I lent; negative: I borrowed; 0: not involved).
 
+`converted` = `{ currency, total_minor, my_share_minor, my_effect_minor, rates_date }`: the total,
+my owed share and my effect in my default currency, with the latest cached rates. `my_share_minor`
+is the sum of my owed shares, `my_effect_minor` is the expense's `my_effect_minor` converted (it
+keeps that sign), and a row can show the converted value of the figure it shows. The label is
+approximate because the rate is not the expense date's. It is left out when the expense is
+already in my default currency or rates are unavailable; a read never fails because of FX.
+
+`kind` is `expense`, `payment` or `conversion`. A conversion's ledger rows all carry the
+`conversion_id` of the conversion and its `rates_date`; lists show one item per conversion, the
+row named by the conversion's primary ledger row, with `kind: "conversion"`, `conversion_id`,
+`currency` (the target) and the description `Converted to <currency>`. The `kind` filter of
+`GET /v1/expenses` matches ledger rows, so `expense` and `payment` never return a conversion and
+`conversion` returns the one collapsed item.
+
 - `GET /v1/expenses?group_id&person_id&q&category&kind&date_from&date_to&include_deleted&cursor&limit`
-  → `{ expenses: [Expense], next_cursor }`. `person_id` = entries involving both me and them.
-  `q` matches description and notes (ILIKE).
+  → `{ expenses: [Expense], next_cursor }`. `person_id` = entries involving both me and them; a
+  conversion matches when the person is in any of its legs, not only the target leg the list
+  collapses to. `q` matches description and notes (ILIKE).
 - `POST /v1/expenses` `ExpenseInput` → `Expense` (201).
 - `GET /v1/expenses/{id}`, `PUT /v1/expenses/{id}` `ExpenseInput` (changing `repeat` updates or
   stops the schedule), `DELETE /v1/expenses/{id}` (soft), `POST /v1/expenses/{id}/restore`.
@@ -229,13 +292,19 @@ Validation errors return 422 with Huma's error model; the `detail` names the rul
 
 - `GET /v1/balances` → `{ totals: [{ currency, owed_to_me_minor, i_owe_minor, net_minor }],
   converted: { currency, owed_to_me_minor, i_owe_minor, net_minor, rates_date } | null,
-  friends: [{ person, balances: [Money] }], groups: [{ group_id, balances: [Money] }] }`.
+  friends: [{ person, balances: [Money], converted }],
+  groups: [{ group_id, balances: [Money], converted }] }`.
   `friends` includes everyone with a non-zero balance plus every friend (zero balances empty).
   `converted` uses my default currency and the FX gateway; null if rates are unavailable.
-- `GET /v1/groups/{id}/balances` → `{ members: [{ person, balances: [Money] }],
+- A row's `converted` is `{ currency, amount_minor, rates_date }`: the row's balance in my
+  default currency, signed like the row's balances. It is present only when the row has a non-zero
+  balance in at least one currency other than my default and the rates are available. One rates
+  fetch per currency per request serves every row.
+- `GET /v1/groups/{id}/balances` → `{ members: [{ person, balances: [Money], converted }],
   debts: [{ from: Person, to: Person, currency, amount_minor }], simplified }`.
-- `GET /v1/friends/{person_id}/balance` → `{ person, balances: [Money], groups: [{ group_id,
-  group_name, balances: [Money] }], direct: [Money] }` (the Balance Explanation).
+- `GET /v1/friends/{person_id}/balance` → `{ person, balances: [Money], converted, groups:
+  [{ group_id, group_name, balances: [Money], converted }], direct: [Money] }` (the Balance
+  Explanation).
 - `GET /v1/settle-up?group_id&person_id` → `{ suggestions: [{ from: Person, to: Person, currency,
   amount_minor, group_id }] }`, only debts where I am `from` or `to`. Without `group_id` it
   covers direct debts and every group, one row per (counterparty, group, currency).
@@ -248,6 +317,27 @@ Validation errors return 422 with Huma's error model; the `detail` names the rul
   members: [{ person, paid_minor, share_minor }] }] }` (payments excluded).
 - `GET /v1/fx/rates?base=USD` → `{ base, date, rates: { "EUR": "0.9213" } }`. Gateway uses
   `https://api.frankfurter.dev/v1/latest?base=…`, cached in Redis for 12 hours.
+
+### Currency conversion endpoints
+
+- `GET /v1/conversions/preview?group_id|person_id&currency=CAD` → `{ currency, rates_date,
+  legs: [{ person, from: [Money], to: Money }] }`: what each person's balance becomes, without
+  writing. `from` is their net in each converted currency, `to` their resulting balance in the
+  target. 422 when the scope has no balance in a currency other than the target, 422 when rates
+  are unavailable, 404 for a group I am not in or a person I am not friends with.
+- `POST /v1/conversions` `{ group_id? , person_id?, currency }` (exactly one of group_id and
+  person_id) → `{ id, scope, group_id, currency, rates_date, created_by: Person, created_at,
+  deleted_at, legs }` (201). Access follows recording a payment: a current group member, or one of
+  the two people of a direct friendship.
+- `GET /v1/conversions/{id}` → the same body. `DELETE /v1/conversions/{id}` soft deletes every
+  ledger leg (undo; 204) and records `conversion_deleted`. `POST /v1/conversions/{id}/restore`
+  brings them back, records `conversion_restored` and returns the conversion; restoring one that
+  is not deleted changes nothing and records nothing.
+- Lists that return expenses and payments (a group's or friend's expense list, `GET /v1/expenses`)
+  show a conversion as one item, as described under Expenses. The export
+  `GET /v1/export/expenses.csv` writes every conversion leg as pairwise `Payment` rows, one sender
+  and one receiver each, splitting the leg so every person's net for it still holds and the CSV
+  round-trips balances; conversions never appear as costs.
 
 ### Activity
 
@@ -293,8 +383,9 @@ caller.
 `whoami`, `list_groups`, `get_group`, `create_group`, `add_group_member`, `list_friends`,
 `add_friend`, `get_balances`, `explain_balance` (friend), `get_group_balances`,
 `list_expenses` (filters as REST), `get_expense`, `add_expense`, `update_expense`,
-`delete_expense`, `restore_expense`, `record_payment`, `settle_up_suggestions`, `add_comment`,
-`list_activity`, `list_categories`.
+`delete_expense`, `restore_expense`, `record_payment`, `settle_up_suggestions`,
+`convert_balances` (group or person, target currency), `add_comment`, `list_activity`,
+`list_categories`.
 
 `add_expense` defaults: payer `me` paying the full amount, participants = all group members (or
 me + the named friends for a direct expense), method `equal`, currency = group default (else my

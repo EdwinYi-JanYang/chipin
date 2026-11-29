@@ -12,6 +12,7 @@ INSERT INTO expenses (
     expense_date,
     notes,
     recurring_schedule_id,
+    conversion_id,
     created_by_user_id,
     updated_by_user_id,
     created_at,
@@ -29,6 +30,7 @@ INSERT INTO expenses (
     sqlc.arg(expense_date),
     sqlc.arg(notes),
     sqlc.arg(recurring_schedule_id),
+    sqlc.arg(conversion_id),
     sqlc.arg(created_by_user_id),
     sqlc.arg(updated_by_user_id),
     sqlc.arg(created_at),
@@ -192,6 +194,8 @@ SELECT
     e.created_at,
     e.updated_at,
     e.deleted_at,
+    e.conversion_id,
+    COALESCE(cc.rates_date, '')::text AS rates_date,
     COALESCE(g.name, '') AS group_name,
     (
         SELECT COUNT(*)
@@ -210,6 +214,7 @@ SELECT
     )::bigint AS my_effect_minor
 FROM expenses e
 LEFT JOIN groups g ON g.id = e.group_id
+LEFT JOIN currency_conversions cc ON cc.id = e.conversion_id
 LEFT JOIN recurring_schedules schedule
     ON schedule.template_expense_id = e.id AND schedule.stopped_at IS NULL
 WHERE e.id = ANY(sqlc.arg(expense_ids)::uuid[])
@@ -262,6 +267,8 @@ SELECT
     e.created_at,
     e.updated_at,
     e.deleted_at,
+    e.conversion_id,
+    COALESCE(cc.rates_date, '')::text AS rates_date,
     COALESCE(g.name, '') AS group_name,
     (
         SELECT COUNT(*)
@@ -280,6 +287,7 @@ SELECT
     )::bigint AS my_effect_minor
 FROM expenses e
 LEFT JOIN groups g ON g.id = e.group_id
+LEFT JOIN currency_conversions cc ON cc.id = e.conversion_id
 LEFT JOIN recurring_schedules schedule
     ON schedule.template_expense_id = e.id AND schedule.stopped_at IS NULL
 WHERE e.id = sqlc.arg(expense_id)
@@ -331,6 +339,8 @@ SELECT
     e.created_at,
     e.updated_at,
     e.deleted_at,
+    e.conversion_id,
+    COALESCE(cc.rates_date, '')::text AS rates_date,
     COALESCE(g.name, '') AS group_name,
     (
         SELECT COUNT(*)
@@ -349,6 +359,7 @@ SELECT
     )::bigint AS my_effect_minor
 FROM expenses e
 LEFT JOIN groups g ON g.id = e.group_id
+LEFT JOIN currency_conversions cc ON cc.id = e.conversion_id
 LEFT JOIN recurring_schedules schedule
     ON schedule.template_expense_id = e.id AND schedule.stopped_at IS NULL
 WHERE (sqlc.arg(include_deleted)::boolean OR e.deleted_at IS NULL)
@@ -387,11 +398,37 @@ WHERE (sqlc.arg(include_deleted)::boolean OR e.deleted_at IS NULL)
           SELECT 1 FROM expense_shares s
           WHERE s.expense_id = e.id AND s.user_id = sqlc.arg(person_id)::uuid
       )
+      -- A conversion matches on any of its legs, not only the primary row the
+      -- list collapses to.
+      OR (
+          e.conversion_id IS NOT NULL
+          AND (
+              EXISTS (
+                  SELECT 1
+                  FROM expenses leg
+                  JOIN expense_payers leg_payer ON leg_payer.expense_id = leg.id
+                  WHERE leg.conversion_id = e.conversion_id
+                    AND leg_payer.user_id = sqlc.arg(person_id)::uuid
+              )
+              OR EXISTS (
+                  SELECT 1
+                  FROM expenses leg
+                  JOIN expense_shares leg_share ON leg_share.expense_id = leg.id
+                  WHERE leg.conversion_id = e.conversion_id
+                    AND leg_share.user_id = sqlc.arg(person_id)::uuid
+              )
+          )
+      )
   )
   AND (
       NOT sqlc.arg(search_applied)::boolean
       OR e.description ILIKE '%' || sqlc.arg(search_text)::text || '%'
       OR e.notes ILIKE '%' || sqlc.arg(search_text)::text || '%'
+  )
+  AND (
+      sqlc.arg(include_conversion_legs)::boolean
+      OR e.conversion_id IS NULL
+      OR e.id = cc.primary_expense_id
   )
   AND (NOT sqlc.arg(category_applied)::boolean OR e.category = sqlc.arg(category)::text)
   AND (NOT sqlc.arg(kind_applied)::boolean OR e.kind = sqlc.arg(kind)::text)
