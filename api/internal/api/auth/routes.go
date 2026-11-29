@@ -32,6 +32,7 @@ type LogoutOutput struct {
 
 type GoogleStartInput struct {
 	WebState string `query:"web_state"`
+	Invite   string `query:"invite"`
 }
 
 type GoogleCallbackInput struct {
@@ -65,6 +66,14 @@ type TestSessionOutput struct {
 	Body TestSessionResponseBody
 }
 
+type SignupResponseBody struct {
+	Mode domainuser.SignupMode `json:"mode" enum:"open,invited" doc:"Who may create an account on this server."`
+}
+
+type SignupOutput struct {
+	Body SignupResponseBody
+}
+
 func RegisterRoutes(api huma.API, authService sharedapi.AuthService) {
 	RegisterRoutesWithConfig(api, config.Config{}, authService)
 }
@@ -81,6 +90,9 @@ func registerRoutes(api huma.API, h Handler) {
 		Response: map[string]any{"status": "ok"},
 	}))
 	huma.Register(api, huma.Operation{Method: http.MethodPost, Path: "/test/auth/session", Hidden: true}, h.testSession)
+	huma.Get(api, "/v1/auth/signup", h.signup, sharedapi.WithOpenAPIExample(sharedapi.OpenAPIExample{
+		Response: map[string]any{"mode": "open"},
+	}))
 }
 
 func newHandler(cfg config.Config, authService sharedapi.AuthService) Handler {
@@ -108,7 +120,10 @@ func (h Handler) logout(ctx context.Context, input *LogoutInput) (*LogoutOutput,
 }
 
 func (h Handler) googleStart(_ context.Context, input *GoogleStartInput) (*RedirectOutput, error) {
-	return h.redirect(h.googleSignIn.Begin(input.WebState)), nil
+	return h.redirect(h.googleSignIn.Begin(googleSignInStart{
+		WebState: input.WebState,
+		Invite:   input.Invite,
+	})), nil
 }
 
 func (h Handler) googleCallback(ctx context.Context, input *GoogleCallbackInput) (*RedirectOutput, error) {
@@ -135,6 +150,9 @@ func (h Handler) testSession(ctx context.Context, input *TestSessionInput) (*Tes
 		if errors.Is(createErr, domainuser.ErrInvalidEmail) {
 			return nil, sharedapi.BadRequest(sharedapi.ErrorKeyInvalidEmail, "invalid email")
 		}
+		if errors.Is(createErr, domainuser.ErrSignupClosed) {
+			return nil, sharedapi.Forbidden(sharedapi.ErrorKeySignupClosed, "this server is invite-only")
+		}
 		return nil, sharedapi.InternalError(ctx, createErr)
 	}
 
@@ -144,6 +162,12 @@ func (h Handler) testSession(ctx context.Context, input *TestSessionInput) (*Tes
 		Name:         result.User.Name,
 		SessionToken: result.SessionToken,
 	}}, nil
+}
+
+// signup tells the web app, before anyone is signed in, whether this server
+// makes accounts for everyone or only for invited people.
+func (h Handler) signup(_ context.Context, _ *struct{}) (*SignupOutput, error) {
+	return &SignupOutput{Body: SignupResponseBody{Mode: h.config.SignupMode.Resolved()}}, nil
 }
 
 func (h Handler) redirect(target string) *RedirectOutput {
