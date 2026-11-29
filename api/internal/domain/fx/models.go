@@ -17,11 +17,13 @@ const RateDateLayout = "2006-01-02"
 
 // Rates is one base currency's conversion table for one quote date. Quotes
 // holds exact decimal rates from Base to the map key, as the provider gave
-// them.
+// them. Partial reports a rate source that could not be reached, so a currency
+// missing from Quotes may still be one that source publishes.
 type Rates struct {
-	Base   money.Currency
-	Date   string
-	Quotes map[money.Currency]string
+	Base    money.Currency
+	Date    string
+	Quotes  map[money.Currency]string
+	Partial bool
 }
 
 // NewRates validates a base currency, quote date and decimal quotes.
@@ -47,6 +49,35 @@ func NewRates(base money.Currency, date string, quotes map[money.Currency]string
 		validated[currency] = quote
 	}
 	return Rates{Base: base, Date: date, Quotes: validated}, nil
+}
+
+// Merged returns the table with every quote of other that r lacks, so the
+// primary source's rates win and the fallback only fills what it does not
+// publish. A table on another base is ignored, and the date is the later of the
+// two, which is the latest table the merge uses.
+func (r Rates) Merged(other Rates) Rates {
+	if other.Base != r.Base {
+		return r
+	}
+	merged := Rates{
+		Base:    r.Base,
+		Date:    r.Date,
+		Quotes:  make(map[money.Currency]string, len(r.Quotes)+len(other.Quotes)),
+		Partial: r.Partial || other.Partial,
+	}
+	for currency, quote := range r.Quotes {
+		merged.Quotes[currency] = quote
+	}
+	for currency, quote := range other.Quotes {
+		if _, ok := merged.Quotes[currency]; ok {
+			continue
+		}
+		merged.Quotes[currency] = quote
+	}
+	if other.Date > merged.Date {
+		merged.Date = other.Date
+	}
+	return merged
 }
 
 // Convert converts amountMinor from the table's base currency into target,
