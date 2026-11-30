@@ -7,8 +7,10 @@ import {
   createEditorState,
   editorTotalMinor,
   expenseEditorReducer,
+  expensePeople,
   groupDefaultSplit,
   itemTotalMinor,
+  liveMembers,
   nextExpenseState,
   payerRemainingMinor,
   remainingToAssign,
@@ -21,6 +23,7 @@ const person = (id: string, name: string): Person => ({
   avatar_url: "",
   email: null,
   id,
+  is_deleted: false,
   is_placeholder: false,
   name,
 })
@@ -85,6 +88,34 @@ describe("createEditorState", () => {
     expect(
       state.participants.every((participant) => participant.included)
     ).toBe(true)
+  })
+})
+
+describe("expensePeople", () => {
+  it("keeps a deleted person who is only on the expense", () => {
+    const deleted: Person = {
+      ...alex,
+      email: null,
+      is_deleted: true,
+      name: "Deleted user",
+    }
+
+    const people = expensePeople(
+      expense({
+        payers: [{ paid_minor: 1000, person: deleted }],
+        shares: [
+          { owed_minor: 1000, person: deleted, value: "" },
+          { owed_minor: 1000, person: me, value: "" },
+        ],
+      })
+    )
+
+    expect(people.map((entry) => entry.id).sort()).toEqual(
+      [deleted.id, me.id].sort()
+    )
+    expect(people.find((entry) => entry.id === deleted.id)?.isDeleted).toBe(
+      true
+    )
   })
 })
 
@@ -606,6 +637,17 @@ describe("remainingToAssign", () => {
       kind: "shares",
       totalShares: 2,
     })
+  })
+})
+
+describe("liveMembers", () => {
+  it("leaves a deleted person out of a new expense", () => {
+    expect(
+      liveMembers([
+        { id: "p-me", isDeleted: false },
+        { id: "p-gone", isDeleted: true },
+      ])
+    ).toEqual([{ id: "p-me", isDeleted: false }])
   })
 })
 

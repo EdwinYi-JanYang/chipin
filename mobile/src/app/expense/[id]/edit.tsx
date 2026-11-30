@@ -11,7 +11,7 @@ import {
 } from "@/generated/api/client"
 import { successData } from "@/lib/api-response"
 import { describeError } from "@/lib/errors"
-import { stateFromExpense } from "@/lib/expense-editor-state"
+import { expensePeople, stateFromExpense } from "@/lib/expense-editor-state"
 
 export default function EditExpenseScreen() {
   const router = useRouter()
@@ -27,18 +27,19 @@ export default function EditExpenseScreen() {
     successData(categoriesQuery.data?.data)?.categories ?? null
   )
 
+  const expense = successData(expenseQuery.data?.data)
   const initialState = useMemo(() => {
     if (expenseQuery.isLoading) {
       return null
     }
-    const expense = successData(expenseQuery.data?.data)
     return expense ? stateFromExpense(expense, { mode: "edit" }) : null
-  }, [expenseQuery.data, expenseQuery.isLoading])
+  }, [expense, expenseQuery.isLoading])
 
   const me = meBody
     ? {
         email: meBody.email ?? null,
         id: meBody.id,
+        isDeleted: meBody.is_deleted,
         isPlaceholder: meBody.is_placeholder,
         name: meBody.name,
       }
@@ -63,6 +64,7 @@ export default function EditExpenseScreen() {
           initialState={initialState}
           me={me}
           onClose={() => router.back()}
+          seedPeople={expense ? expensePeople(expense) : []}
         />
       ) : error ? (
         <ErrorNotice message={describeError(error)} onRetry={retry} />

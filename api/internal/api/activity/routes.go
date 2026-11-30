@@ -313,13 +313,17 @@ func newActivityPayloadBody(item domainactivity.FeedItem) ActivityPayloadBody {
 	case item.Payload.SubjectPersonID != nil:
 		payload.SubjectPerson = &persontransport.Person{
 			ID:            item.Payload.SubjectPersonID.String(),
-			Name:          item.Payload.SubjectPersonName,
+			Name:          unknownPersonName,
 			IsPlaceholder: true,
 		}
 	}
 
 	return payload
 }
+
+// unknownPersonName is the word the clients fall back to when a person id has
+// no row left to read.
+const unknownPersonName = "Someone"
 
 type cursorBody struct {
 	CreatedAt string `json:"created_at"`

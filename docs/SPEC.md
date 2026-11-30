@@ -34,6 +34,38 @@ This file is the contract between the API, the web app and the MCP server. The s
   them are zero; removing a friend removes only the explicit friendship, not shared groups.
 - A group can be deleted only by a current member when every member's balance is zero.
 
+## Deleted persons
+
+A person can delete their account (`DELETE /v1/me`). The person row and every shared record that
+names them stay, so other people's balances and history do not move; the person loses every
+identity. Deleting is one database transaction (sessions live in Redis and are revoked after it
+commits; a session or key that outlives the deletion is refused because the person is deleted).
+
+Kept: expenses, splits, payers, itemized lines, payments, comments, conversions, receipts on those
+expenses, activity, history, friendships and group memberships. The person's balance with everyone
+else therefore stays exactly as it was, and the other side can still settle it by recording a
+payment with the deleted person as the sender or receiver.
+
+Removed: name ("Deleted user"), email, avatar, Google subject, default currency, sessions, API keys,
+agent registrations, activity read state, and the recurring schedules the person owns. Because the
+Google subject is gone, the same Google account that signs up again becomes a new person with a new
+id, and a placeholder email can no longer claim the deleted row.
+
+A group is deleted entirely, with its expenses and receipts, only when nobody else shared it: no
+other living person is or ever was a member, and no other living person is a payer, participant, item
+assignee, payment or conversion party, or commenter on a record in it. Every other group stays, with
+the person in it as Deleted user, so a member who settled up and left keeps their history and
+balances.
+
+A deleted person cannot sign in (no session or API key authenticates: 401), cannot be added to a new
+expense, group, invite or friendship (422), cannot be claimed as a placeholder, and is left out of
+`GET /v1/people`. Reminders to a deleted person are refused (422). A payment settles an existing
+balance with them as described above, and an expense they are already on can still be edited by the
+survivors as long as they are not added to a different one. A recurring schedule whose template names
+a deleted person is stopped on its next run instead of charging them again (the same rule that
+stops it when someone left the group). Every surface shows them as "Deleted user" (web, mobile, MCP,
+CSV export), and `Person.is_deleted` is true so a client can hide actions that need a live person.
+
 ## Split math (`internal/domain/split`)
 
 All functions are pure. Inputs are validated and return typed sentinel errors.
@@ -146,7 +178,9 @@ gas/petrol/fuel→fuel, rent→rent, hydro/electric/water bill→utilities. Unkn
 
 Payload (one Go struct, all fields optional, stored as JSONB):
 `expense_description`, `total_minor`, `currency`, `changed_fields []string`, `comment_body`,
-`subject_person_id`, `subject_person_name`, `group_name`.
+`subject_person_id`, `group_name`. The subject's name is never stored: the feed reads it from
+`users` by id, so a renamed or deleted person always renders as they are now. A claim moves the
+activities that named the placeholder to the person who claimed it.
 
 Recipients: for expense/payment/comment kinds, the union of payers and participants before and
 after the change, plus all current group members for group expenses. For group kinds, current
@@ -180,13 +214,20 @@ Auth, API keys and agent registration:
   server offers `google`; a build that adds Apple or the reviewer login appends its entry.
 
 `Person` shape used everywhere:
-`{ "id", "name", "email" (nullable), "avatar_url", "is_placeholder" }`.
+`{ "id", "name", "email" (nullable), "avatar_url", "is_placeholder", "is_deleted" }`.
+`is_placeholder` is false for a deleted person, so `is_deleted` is the only signal that a person
+is gone.
 `Money` shape: `{ "currency": "USD", "amount_minor": 1234 }`.
 
 ### Me
 
 - `GET /v1/me` → `Person` + `default_currency`.
 - `PATCH /v1/me` `{ name?, default_currency? }`.
+- `DELETE /v1/me` `{ confirm: "DELETE" }` → 204. Deletes the signed-in person's account as
+  described under Deleted persons. Browser session only: an API key or agent token gets 403
+  `session_required`, and any body without `confirm: "DELETE"` gets 422 `invalid_confirm`. The web
+  app clears its session cookie and the mobile app clears its stored token after the 204. There is
+  no rate limit.
 
 ### People and friends
 

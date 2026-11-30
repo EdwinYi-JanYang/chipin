@@ -54,7 +54,7 @@ func timeFromPgtype(value pgtype.Timestamptz) time.Time {
 	return value.Time
 }
 
-func toDomainUser(id pgtype.UUID, email pgtype.Text, googleSubject pgtype.Text, name string, avatarURL string, defaultCurrency string, createdByUserID pgtype.UUID, createdAt pgtype.Timestamptz, updatedAt pgtype.Timestamptz) domainuser.User {
+func toDomainUser(id pgtype.UUID, email pgtype.Text, googleSubject pgtype.Text, name string, avatarURL string, defaultCurrency string, createdByUserID pgtype.UUID, createdAt pgtype.Timestamptz, updatedAt pgtype.Timestamptz, deletedAt pgtype.Timestamptz) domainuser.User {
 	return domainuser.User{
 		ID:              uuidFromPgtype(id),
 		Email:           textFromPgtype(email),
@@ -65,5 +65,6 @@ func toDomainUser(id pgtype.UUID, email pgtype.Text, googleSubject pgtype.Text, 
 		CreatedByUserID: uuidFromPgtype(createdByUserID),
 		CreatedAt:       timeFromPgtype(createdAt),
 		UpdatedAt:       timeFromPgtype(updatedAt),
+		DeletedAt:       timeFromPgtype(deletedAt),
 	}
 }

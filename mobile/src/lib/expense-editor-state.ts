@@ -1,7 +1,8 @@
-import type { Expense, Input, ItemInput } from "@/generated/api/model"
+import type { Expense, Input, ItemInput, Person } from "@/generated/api/model"
 
 import { evaluateAmountExpression } from "./amount-expression"
 import { formatMoney, fromMinor, toMinor } from "./money"
+import { type EditorPerson, toEditorPerson } from "./person"
 
 export const SPLIT_METHODS = [
   "equal",
@@ -940,6 +941,13 @@ export const nextExpenseState = (
   }
 }
 
+// liveMembers are the people a new expense can name. A deleted person stays a
+// group member so their old records keep their balances, but nobody adds them to
+// a new expense, so they are left out of the defaults and the picker.
+export const liveMembers = <T extends { isDeleted: boolean }>(
+  members: readonly T[]
+): T[] => members.filter((member) => !member.isDeleted)
+
 export const groupDefaultSplit = (
   members: readonly { personId: string; weight: number | null }[]
 ): { method: SplitMethod; weights: Record<string, string | null> } => {
@@ -1017,4 +1025,23 @@ export const validateExpenseEditor = (
   }
 
   return null
+}
+
+// expensePeople is the directory an edit needs: a deleted person can still be on
+// an expense that shares no group with the viewer, and search leaves them out.
+export const expensePeople = (expense: Expense): EditorPerson[] => {
+  const map: Record<string, EditorPerson> = {}
+  const add = (person: Person) => {
+    map[person.id] = toEditorPerson(person)
+  }
+  for (const payer of expense.payers ?? []) {
+    add(payer.person)
+  }
+  for (const share of expense.shares ?? []) {
+    add(share.person)
+  }
+  add(expense.created_by)
+  add(expense.updated_by)
+
+  return Object.values(map)
 }

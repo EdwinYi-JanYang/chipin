@@ -6,6 +6,9 @@ import {
 } from "~/lib/session.server"
 
 type FetchApiOptions = {
+  // body replaces the caller's body for flows the browser does not submit
+  // itself, such as the JSON confirmation the delete-account call needs.
+  body?: string
   headers?: HeadersInit
   method?: string
   pathname?: string
@@ -96,7 +99,7 @@ export const fetchApi = async (
 ): Promise<FetchApiResult> => {
   const method = options.method ?? request.method
   const targetUrl = getApiUrl(request, options.pathname, options.search)
-  const body = await readRequestBody(request)
+  const body = options.body ?? (await readRequestBody(request))
   const headers = await buildUpstreamHeaders(request, options.headers)
 
   const send = async (upstreamHeaders: Headers) =>
@@ -204,6 +207,39 @@ export const proxyStreamingApiRequest = async (
     status: response.status,
     statusText: response.statusText,
   })
+}
+
+// deleteAccount tells the API to delete the signed-in person's account. The
+// cookie is cleared after the 204, when the session is gone, and after a 401,
+// when it is already worthless. A 5xx means the account still exists, so the
+// person stays signed in and can try again.
+export const deleteAccount = async (request: Request) => {
+  const { response } = await fetchApi(request, {
+    body: JSON.stringify({ confirm: "DELETE" }),
+    headers: {
+      Accept: "application/json",
+      "Content-Type": "application/json",
+    },
+    method: "DELETE",
+    pathname: "/v1/me",
+  })
+
+  if (response.ok) {
+    return {
+      headers: new Headers({ "Set-Cookie": await clearSession(request) }),
+      ok: true as const,
+    }
+  }
+
+  if (response.status === 401) {
+    return {
+      headers: new Headers({ "Set-Cookie": await clearSession(request) }),
+      ok: false as const,
+      response,
+    }
+  }
+
+  return { headers: new Headers(), ok: false as const, response }
 }
 
 export const logoutUser = async (request: Request) => {

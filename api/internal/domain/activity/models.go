@@ -37,7 +37,6 @@ type Payload struct {
 	ChangedFields      []string   `json:"changed_fields,omitempty"`
 	CommentBody        string     `json:"comment_body,omitempty"`
 	SubjectPersonID    *uuid.UUID `json:"subject_person_id,omitempty"`
-	SubjectPersonName  string     `json:"subject_person_name,omitempty"`
 	GroupName          string     `json:"group_name,omitempty"`
 }
 

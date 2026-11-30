@@ -35,6 +35,7 @@ import {
   type FieldError,
   groupDefaultSplit,
   itemTotalMinor,
+  liveMembers,
   nextExpenseState,
   REPEAT_LABELS,
   REPEAT_OPTIONS,
@@ -68,18 +69,20 @@ export function ExpenseEditorForm({
   initialState,
   me,
   onClose,
+  seedPeople = [],
 }: {
   categories: readonly EditorCategory[]
   initialState: ExpenseEditorState
   me: EditorPerson
   onClose: () => void
+  seedPeople?: EditorPerson[]
 }) {
   const { colors, fonts } = useTheme()
   const queryClient = useQueryClient()
   const [state, dispatch] = useReducer(expenseEditorReducer, initialState)
   const [withQuery, setWithQuery] = useState("")
   const [debouncedQuery, setDebouncedQuery] = useState("")
-  const [extraPeople, setExtraPeople] = useState<EditorPerson[]>([])
+  const [extraPeople, setExtraPeople] = useState<EditorPerson[]>(seedPeople)
   const [saveError, setSaveError] = useState<FieldError | null>(null)
   const [saving, setSaving] = useState(false)
   const [previewShares, setPreviewShares] = useState<PreviewShareBody[] | null>(
@@ -106,12 +109,17 @@ export function ExpenseEditorForm({
   const activeGroup =
     directoryQuery.groups.find((group) => group.id === state.groupId) ?? null
   const peoplePool = activeGroup
-    ? activeGroup.members.map((member) => ({
-        email: member.email,
-        id: member.id,
-        isPlaceholder: member.isPlaceholder,
-        name: member.name,
-      }))
+    ? activeGroup.members
+        .filter(
+          (member) => !member.isDeleted || state.peopleIds.includes(member.id)
+        )
+        .map((member) => ({
+          email: member.email,
+          id: member.id,
+          isDeleted: member.isDeleted,
+          isPlaceholder: member.isPlaceholder,
+          name: member.name,
+        }))
     : directoryQuery.people
   const defaultSplitGroup = activeGroup
     ? (directoryQuery.groups.find(
@@ -416,8 +424,9 @@ export function ExpenseEditorForm({
           }}
           onQueryChange={setWithQuery}
           onSelectGroup={(group) => {
+            const members = liveMembers(group.members)
             const defaults = groupDefaultSplit(
-              group.members.map((member) => ({
+              members.map((member) => ({
                 personId: member.id,
                 weight: member.weight,
               }))
@@ -425,7 +434,7 @@ export function ExpenseEditorForm({
             dispatch({
               currency: group.currency,
               groupId: group.id,
-              memberIds: group.members.map((member) => member.id),
+              memberIds: members.map((member) => member.id),
               type: "setGroup",
               weights: defaults.weights,
             })
