@@ -41,6 +41,16 @@ func (q *Queries) DeleteAgentRegistrationsForUser(ctx context.Context, userID pg
 	return err
 }
 
+const deleteAppleTokenRevocation = `-- name: DeleteAppleTokenRevocation :exec
+DELETE FROM apple_token_revocations
+WHERE id = $1::uuid
+`
+
+func (q *Queries) DeleteAppleTokenRevocation(ctx context.Context, id pgtype.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAppleTokenRevocation, id)
+	return err
+}
+
 const deleteGroups = `-- name: DeleteGroups :exec
 DELETE FROM groups
 WHERE id = ANY($1::uuid[])
@@ -63,6 +73,56 @@ func (q *Queries) DeleteRecurringSchedulesForUser(ctx context.Context, userID pg
 	return err
 }
 
+const deleteStaleAppleTokenRevocations = `-- name: DeleteStaleAppleTokenRevocations :execrows
+DELETE FROM apple_token_revocations
+WHERE created_at < $1::timestamptz
+`
+
+// A token Apple has refused for long enough is given up on: keeping it forever
+// cannot do more than a bounded retry. The log line is the record.
+func (q *Queries) DeleteStaleAppleTokenRevocations(ctx context.Context, olderThan pgtype.Timestamptz) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStaleAppleTokenRevocations, olderThan)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const listPendingAppleTokenRevocations = `-- name: ListPendingAppleTokenRevocations :many
+SELECT id, user_id, client_id, refresh_token, created_at, attempts, last_attempt_at
+FROM apple_token_revocations
+ORDER BY last_attempt_at NULLS FIRST, created_at
+LIMIT 100
+`
+
+func (q *Queries) ListPendingAppleTokenRevocations(ctx context.Context) ([]AppleTokenRevocation, error) {
+	rows, err := q.db.Query(ctx, listPendingAppleTokenRevocations)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AppleTokenRevocation{}
+	for rows.Next() {
+		var i AppleTokenRevocation
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ClientID,
+			&i.RefreshToken,
+			&i.CreatedAt,
+			&i.Attempts,
+			&i.LastAttemptAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPrivateGroupIDs = `-- name: ListPrivateGroupIDs :many
 SELECT gm.group_id
 FROM group_members gm
@@ -73,7 +133,7 @@ WHERE gm.user_id = $1::uuid
       JOIN users u ON u.id = other.user_id
       WHERE other.group_id = gm.group_id
         AND other.user_id <> $1::uuid
-        AND u.google_subject IS NOT NULL
+        AND EXISTS (SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id)
         AND u.deleted_at IS NULL
   )
   AND NOT EXISTS (
@@ -87,7 +147,7 @@ WHERE gm.user_id = $1::uuid
                 JOIN users u ON u.id = p.user_id
                 WHERE p.expense_id = e.id
                   AND p.user_id <> $1::uuid
-                  AND u.google_subject IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id)
                   AND u.deleted_at IS NULL
             )
             OR EXISTS (
@@ -96,7 +156,7 @@ WHERE gm.user_id = $1::uuid
                 JOIN users u ON u.id = s.user_id
                 WHERE s.expense_id = e.id
                   AND s.user_id <> $1::uuid
-                  AND u.google_subject IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id)
                   AND u.deleted_at IS NULL
             )
             OR EXISTS (
@@ -106,7 +166,7 @@ WHERE gm.user_id = $1::uuid
                 JOIN users u ON u.id = a.user_id
                 WHERE i.expense_id = e.id
                   AND a.user_id <> $1::uuid
-                  AND u.google_subject IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id)
                   AND u.deleted_at IS NULL
             )
             OR EXISTS (
@@ -115,7 +175,7 @@ WHERE gm.user_id = $1::uuid
                 JOIN users u ON u.id = c.user_id
                 WHERE c.expense_id = e.id
                   AND c.user_id <> $1::uuid
-                  AND u.google_subject IS NOT NULL
+                  AND EXISTS (SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id)
                   AND u.deleted_at IS NULL
             )
         )
@@ -189,6 +249,69 @@ func (q *Queries) LockAccount(ctx context.Context, id pgtype.UUID) (pgtype.UUID,
 	return id_2, err
 }
 
+const lockGroupPeople = `-- name: LockGroupPeople :many
+SELECT u.id
+FROM users u
+WHERE u.id <> $1::uuid
+  AND u.deleted_at IS NULL
+  AND NOT EXISTS (SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id)
+  AND (
+      EXISTS (
+          SELECT 1 FROM group_members gm
+          WHERE gm.user_id = u.id AND gm.group_id = ANY($2::uuid[])
+      )
+      OR EXISTS (
+          SELECT 1 FROM expense_payers p JOIN expenses e ON e.id = p.expense_id
+          WHERE p.user_id = u.id AND e.group_id = ANY($2::uuid[])
+      )
+      OR EXISTS (
+          SELECT 1 FROM expense_shares s JOIN expenses e ON e.id = s.expense_id
+          WHERE s.user_id = u.id AND e.group_id = ANY($2::uuid[])
+      )
+      OR EXISTS (
+          SELECT 1 FROM expense_item_assignees a
+          JOIN expense_items i ON i.id = a.item_id
+          JOIN expenses e ON e.id = i.expense_id
+          WHERE a.user_id = u.id AND e.group_id = ANY($2::uuid[])
+      )
+      OR EXISTS (
+          SELECT 1 FROM expense_comments c JOIN expenses e ON e.id = c.expense_id
+          WHERE c.user_id = u.id AND e.group_id = ANY($2::uuid[])
+      )
+  )
+ORDER BY u.id
+FOR NO KEY UPDATE
+`
+
+type LockGroupPeopleParams struct {
+	UserID   pgtype.UUID   `json:"user_id"`
+	GroupIds []pgtype.UUID `json:"group_ids"`
+}
+
+// Locks the placeholders whose identity status decides whether a group is
+// private. The deletion holds the group locks first; a concurrent sign-in
+// therefore waits here and the fresh ListPrivateGroupIDs below sees its
+// identity.
+func (q *Queries) LockGroupPeople(ctx context.Context, arg LockGroupPeopleParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, lockGroupPeople, arg.UserID, arg.GroupIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockMemberGroups = `-- name: LockMemberGroups :many
 SELECT g.id
 FROM groups g
@@ -226,14 +349,13 @@ const markPersonDeleted = `-- name: MarkPersonDeleted :one
 UPDATE users
 SET name = $1::text,
     email = NULL,
-    google_subject = NULL,
     avatar_url = '',
     default_currency = $2::text,
     deleted_at = $3,
     updated_at = $3
 WHERE id = $4::uuid
   AND deleted_at IS NULL
-RETURNING id, email, google_subject, name, avatar_url, default_currency, created_by_user_id, created_at, updated_at, deleted_at
+RETURNING id, email, EXISTS (SELECT 1 FROM sign_in_identities si WHERE si.user_id = users.id) AS has_identity, name, avatar_url, default_currency, created_by_user_id, created_at, updated_at, deleted_at
 `
 
 type MarkPersonDeletedParams struct {
@@ -243,21 +365,34 @@ type MarkPersonDeletedParams struct {
 	ID              pgtype.UUID        `json:"id"`
 }
 
+type MarkPersonDeletedRow struct {
+	ID              pgtype.UUID        `json:"id"`
+	Email           pgtype.Text        `json:"email"`
+	HasIdentity     bool               `json:"has_identity"`
+	Name            string             `json:"name"`
+	AvatarUrl       string             `json:"avatar_url"`
+	DefaultCurrency string             `json:"default_currency"`
+	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+}
+
 // Turns a person into a deleted person: the row stays so shared records still
-// add up, but it keeps no identity (email, Google subject, avatar) and no
+// add up, but it keeps no identity (email, avatar) and no
 // profile settings, and deleted_at stops it being treated as a placeholder.
-func (q *Queries) MarkPersonDeleted(ctx context.Context, arg MarkPersonDeletedParams) (User, error) {
+func (q *Queries) MarkPersonDeleted(ctx context.Context, arg MarkPersonDeletedParams) (MarkPersonDeletedRow, error) {
 	row := q.db.QueryRow(ctx, markPersonDeleted,
 		arg.Name,
 		arg.DefaultCurrency,
 		arg.DeletedAt,
 		arg.ID,
 	)
-	var i User
+	var i MarkPersonDeletedRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
-		&i.GoogleSubject,
+		&i.HasIdentity,
 		&i.Name,
 		&i.AvatarUrl,
 		&i.DefaultCurrency,
@@ -267,4 +402,69 @@ func (q *Queries) MarkPersonDeleted(ctx context.Context, arg MarkPersonDeletedPa
 		&i.DeletedAt,
 	)
 	return i, err
+}
+
+const queueAppleTokenRevocationsForUser = `-- name: QueueAppleTokenRevocationsForUser :many
+INSERT INTO apple_token_revocations (id, user_id, client_id, refresh_token, created_at)
+SELECT uuid_generate_v7(), si.user_id, si.client_id, si.refresh_token, $1
+FROM sign_in_identities si
+WHERE si.user_id = $2::uuid
+  AND si.provider = 'apple'
+  AND si.refresh_token IS NOT NULL
+  AND si.refresh_token <> ''
+ON CONFLICT (client_id, refresh_token) DO NOTHING
+RETURNING id, user_id, client_id, refresh_token, created_at, attempts, last_attempt_at
+`
+
+type QueueAppleTokenRevocationsForUserParams struct {
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	UserID    pgtype.UUID        `json:"user_id"`
+}
+
+// Copies the person's Apple refresh tokens into the retry queue. It has to run
+// before the identities are deleted, and in the deletion's transaction, so a
+// committed deletion can never lose a token it still has to revoke.
+func (q *Queries) QueueAppleTokenRevocationsForUser(ctx context.Context, arg QueueAppleTokenRevocationsForUserParams) ([]AppleTokenRevocation, error) {
+	rows, err := q.db.Query(ctx, queueAppleTokenRevocationsForUser, arg.CreatedAt, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AppleTokenRevocation{}
+	for rows.Next() {
+		var i AppleTokenRevocation
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.ClientID,
+			&i.RefreshToken,
+			&i.CreatedAt,
+			&i.Attempts,
+			&i.LastAttemptAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const recordAppleTokenRevocationFailure = `-- name: RecordAppleTokenRevocationFailure :exec
+UPDATE apple_token_revocations
+SET attempts = attempts + 1,
+    last_attempt_at = $1
+WHERE id = $2::uuid
+`
+
+type RecordAppleTokenRevocationFailureParams struct {
+	AttemptedAt pgtype.Timestamptz `json:"attempted_at"`
+	ID          pgtype.UUID        `json:"id"`
+}
+
+func (q *Queries) RecordAppleTokenRevocationFailure(ctx context.Context, arg RecordAppleTokenRevocationFailureParams) error {
+	_, err := q.db.Exec(ctx, recordAppleTokenRevocationFailure, arg.AttemptedAt, arg.ID)
+	return err
 }

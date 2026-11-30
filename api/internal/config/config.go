@@ -25,6 +25,13 @@ type Config struct {
 	GoogleRedirectURL         string
 	GoogleAuthSuccessRedirect string
 	GoogleAuthFailureRedirect string
+	AppleBaseURL              string
+	AppleBundleID             string
+	AppleKeyID                string
+	ApplePrivateKey           string
+	AppleRedirectURL          string
+	AppleServicesID           string
+	AppleTeamID               string
 	UploadDir                 string
 	FXBaseURL                 string
 	FXFallbackBaseURLs        []string
@@ -105,16 +112,37 @@ func Load() (Config, error) {
 		GoogleRedirectURL:         getEnv("GOOGLE_REDIRECT_URL", "http://localhost:8080/v1/auth/google/callback"),
 		GoogleAuthSuccessRedirect: getEnv("GOOGLE_AUTH_SUCCESS_REDIRECT", "http://localhost:5173/auth/callback"),
 		GoogleAuthFailureRedirect: getEnv("GOOGLE_AUTH_FAILURE_REDIRECT", "http://localhost:5173/auth/callback"),
-		UploadDir:                 getEnv("UPLOAD_DIR", "./data/uploads"),
-		FXBaseURL:                 getEnv("FX_BASE_URL", "https://api.frankfurter.dev"),
-		FXFallbackBaseURLs:        fxFallbackBaseURLs,
-		AgentAuthRegistrationTTL:  agentAuthRegistrationTTL,
-		E2EAuthSecret:             getEnv("E2E_AUTH_SECRET", ""),
-		LocalAuthBypass:           localAuthBypass,
-		OtelEnabled:               otelEnabled,
-		SignupMode:                signupMode,
-		SignupAllowedEmails:       signupAllowedEmails,
+		// Sign in with Apple stays off unless the team, key, private key,
+		// services ID and return URL are all set; the bundle ID is the app's.
+		AppleBaseURL:             getEnv("APPLE_BASE_URL", "https://appleid.apple.com"),
+		AppleBundleID:            getEnv("APPLE_BUNDLE_ID", "app.chipin.mobile"),
+		AppleKeyID:               getEnv("APPLE_KEY_ID", ""),
+		ApplePrivateKey:          readApplePrivateKey(),
+		AppleRedirectURL:         getEnv("APPLE_REDIRECT_URL", ""),
+		AppleServicesID:          getEnv("APPLE_SERVICES_ID", ""),
+		AppleTeamID:              getEnv("APPLE_TEAM_ID", ""),
+		UploadDir:                getEnv("UPLOAD_DIR", "./data/uploads"),
+		FXBaseURL:                getEnv("FX_BASE_URL", "https://api.frankfurter.dev"),
+		FXFallbackBaseURLs:       fxFallbackBaseURLs,
+		AgentAuthRegistrationTTL: agentAuthRegistrationTTL,
+		E2EAuthSecret:            getEnv("E2E_AUTH_SECRET", ""),
+		LocalAuthBypass:          localAuthBypass,
+		OtelEnabled:              otelEnabled,
+		SignupMode:               signupMode,
+		SignupAllowedEmails:      signupAllowedEmails,
 	}, nil
+}
+
+// AppleSignInConfigured reports whether this server has Sign in with Apple
+// settings. Every credential and the return URL are required: a server missing
+// one offers Google only. The .p8 key itself is parsed when the Apple gateway
+// builds the flow, which refuses it loudly rather than at startup.
+func (c Config) AppleSignInConfigured() bool {
+	return strings.TrimSpace(c.AppleKeyID) != "" &&
+		strings.TrimSpace(c.ApplePrivateKey) != "" &&
+		strings.TrimSpace(c.AppleRedirectURL) != "" &&
+		strings.TrimSpace(c.AppleServicesID) != "" &&
+		strings.TrimSpace(c.AppleTeamID) != ""
 }
 
 // FX fallback sources: the jsDelivr CDN first, then its documented mirror. The
@@ -136,6 +164,19 @@ func parseBaseURLs(key string, raw string) ([]string, error) {
 	}
 
 	return urls, nil
+}
+
+// readApplePrivateKey reads the .p8 key into the PEM the Apple gateway parses.
+// Compose cannot carry a multi-line value in an env_file, so the key arrives as
+// one line with the newlines written as \n; a key set with real newlines, as a
+// shell export or a Kubernetes secret allows, is kept as it is.
+func readApplePrivateKey() string {
+	value := getEnv("APPLE_PRIVATE_KEY", "")
+	if !strings.Contains(value, `\n`) {
+		return value
+	}
+
+	return strings.ReplaceAll(value, `\n`, "\n")
 }
 
 func getEnv(key string, fallback string) string {

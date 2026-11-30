@@ -17,9 +17,13 @@ packages:
     config: { all: true }
   github.com/pl3lee/chipin/api/internal/api/shared:
     config: { all: true }
+  github.com/pl3lee/chipin/api/internal/service/account:
+    config: { all: true }
   github.com/pl3lee/chipin/api/internal/service/agent_auth:
     config: { all: true }
   github.com/pl3lee/chipin/api/internal/service/auth:
+    config: { all: true }
+  github.com/pl3lee/chipin/api/internal/api/auth:
     config: { all: true }
   github.com/pl3lee/chipin/api/internal/api/me:
     config: { all: true }

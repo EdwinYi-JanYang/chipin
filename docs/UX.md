@@ -72,6 +72,13 @@ and a small illustration made of a stylised receipt with balance lines (pure CSS
 Footer: one hairline row with "ChipIn. Receipt paper for shared money.", the three policy links
 (privacy policy, terms of use, support) and "Self-hosted · MCP ready".
 
+Under the Google button, a **Sign in with Apple** button, shown only when the server has Apple
+sign-in on. It follows Apple's button rules rather than ChipIn's: the Apple logo, the exact words
+"Sign in with Apple", black on a light page and white with a hairline border on a dark one, with
+Apple's corner radius and no other branding inside the button. The mobile sign-in screen draws
+the same button under the Google one: iOS opens Apple's own sheet, while Android opens the same
+browser sheet as Google and keeps Apple's drawing, not ChipIn's pill.
+
 ### Home `/app`
 
 - One headline sentence with the net position in my default currency: "Overall, you owe

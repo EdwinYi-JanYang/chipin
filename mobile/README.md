@@ -205,18 +205,32 @@ http for the emulator and phone-on-the-LAN flows above.
   session token from the `Authorization: Bearer …` response header, stores it,
   and sends it on every later request. After an explicit sign-out, the sign-in
   screen offers **Continue**.
-- **Google** sign-in uses PKCE S256: a 64-character verifier, a SHA-256
-  challenge from `expo-crypto`, and a random state. The app opens
-  `<origin>/auth/mobile/start` with `expo-web-browser`, checks the returned
-  state, and exchanges the code at `<origin>/auth/mobile/token`.
-  `Linking.createURL("auth")` makes the redirect `chipin://auth` in development
-  and production builds.
+- **Google**, and **Apple** on Android, sign in through the browser with PKCE
+  S256: a 64-character verifier, a SHA-256 challenge from `expo-crypto`, and a
+  random state. The app opens
+  `<origin>/auth/mobile/start?provider=google` (or `provider=apple`) with
+  `expo-web-browser`, checks the returned state, and exchanges the code at
+  `<origin>/auth/mobile/token`. The web app seals one code for the app and
+  only decides which provider start to forward to; old app builds that send no
+  provider get Google.
+  `Linking.createURL("sign-in")` makes the redirect `chipin://sign-in` in
+  development and production builds. It returns to the existing sign-in route,
+  which shows a short finishing state while the app exchanges the code; an
+  unregistered path such as `chipin://auth` would land on Expo Router’s
+  unmatched-route screen.
 
   In Expo Go the redirect is `exp://…` (or `exps://…`). The web server only
   accepts those when it runs with `MOBILE_EXPO_GO_REDIRECTS=true`; this is a
   development-only setting because any Expo Go app could receive the code.
   Builds using the `chipin` scheme need no flag, and local-bypass servers never
-  use the Google redirect at all.
+  use a provider redirect at all.
+
+  **Sign in with Apple** appears on both platforms when `/v1/server` lists `apple`
+  in `auth_providers` (a server with the `APPLE_*` settings does). iOS uses
+  Apple's native sheet and posts the identity token, code, hashed nonce and the
+  first-authorization name to `POST /v1/auth/apple/mobile`. Android has no
+  Apple sheet, so it takes the browser handoff above with `provider=apple` and
+  draws Apple's button itself; the server verifies the same web flow.
 
   When the server is invite-only (`signup_mode` `invited`), the sign-in screen
   shows one muted line, "This server is invite-only. You need an invite to create

@@ -33,6 +33,7 @@ import (
 	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
 	expenserepo "github.com/pl3lee/chipin/api/internal/repository/expense"
 	grouprepo "github.com/pl3lee/chipin/api/internal/repository/group"
+	identityrepo "github.com/pl3lee/chipin/api/internal/repository/identity"
 	ledgerentriesrepo "github.com/pl3lee/chipin/api/internal/repository/ledgerentries"
 	peoplerepo "github.com/pl3lee/chipin/api/internal/repository/people"
 	recurringrepo "github.com/pl3lee/chipin/api/internal/repository/recurring"
@@ -87,13 +88,16 @@ func newServer(t *testing.T) *server {
 		FXBaseURL:                "https://fx.invalid",
 	}
 	transactor := repositorydb.NewPgxTransactor(pool)
-	userRepository := userrepo.NewUserRepository(queries, transactor)
+	userRepository := userrepo.NewUserRepository(queries)
 	sessionRepository := sessionrepo.NewSessionRepository(redisClient)
 	apiKeyRepository := apikeyrepo.NewAPIKeyRepository(queries)
+	signInRepository := identityrepo.NewSignInRepository(queries, transactor)
 	authSvc := authservice.NewAuthService(
 		userRepository,
 		apiKeyRepository,
 		sessionRepository,
+		nil,
+		signInRepository,
 		nil,
 		domainuser.SignupPolicy{Mode: cfg.SignupMode, AllowedEmails: cfg.SignupAllowedEmails},
 		cfg.SessionTTL,
@@ -107,7 +111,7 @@ func newServer(t *testing.T) *server {
 		cfg.AgentAuthRegistrationTTL,
 	)
 	activityRepository := activityrepo.NewActivityRepository(queries, transactor)
-	peopleRepository := peoplerepo.NewPeopleRepository(queries)
+	peopleRepository := peoplerepo.NewPeopleRepository(queries, transactor)
 	groupRepository := grouprepo.NewGroupRepository(queries, transactor, activityRepository)
 	ledgerEntryRepository := ledgerentriesrepo.NewLedgerEntryRepository(queries)
 	fxGateway := fxgateway.NewFXGateway(cfg.FXBaseURL, cfg.FXFallbackBaseURLs, redisClient, nil)

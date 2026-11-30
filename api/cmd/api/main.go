@@ -14,6 +14,7 @@ import (
 	"github.com/pl3lee/chipin/api/internal/api"
 	"github.com/pl3lee/chipin/api/internal/config"
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
+	applegateway "github.com/pl3lee/chipin/api/internal/gateway/apple"
 	fxgateway "github.com/pl3lee/chipin/api/internal/gateway/fx"
 	ratelimitgateway "github.com/pl3lee/chipin/api/internal/gateway/ratelimit"
 	receiptstore "github.com/pl3lee/chipin/api/internal/gateway/receiptstore"
@@ -21,6 +22,7 @@ import (
 	accountrepo "github.com/pl3lee/chipin/api/internal/repository/account"
 	activityrepo "github.com/pl3lee/chipin/api/internal/repository/activity"
 	agentauthrepo "github.com/pl3lee/chipin/api/internal/repository/agent_auth"
+	identityrepo "github.com/pl3lee/chipin/api/internal/repository/identity"
 	apikeyrepo "github.com/pl3lee/chipin/api/internal/repository/api_key"
 	repositorydb "github.com/pl3lee/chipin/api/internal/repository/db"
 	sqlc "github.com/pl3lee/chipin/api/internal/repository/db/sqlc"
@@ -112,22 +114,39 @@ func run(ctx context.Context, cfg config.Config) error {
 	transactor := repositorydb.NewPgxTransactor(pool)
 	receiptStore := receiptstore.NewReceiptStore(cfg.UploadDir)
 	accountRepository := accountrepo.NewAccountRepository(queries, transactor)
-	userRepository := userrepo.NewUserRepository(queries, transactor)
+	userRepository := userrepo.NewUserRepository(queries)
 	sessionRepository := sessionrepo.NewSessionRepository(redisClient)
 	apiKeyRepository := apikeyrepo.NewAPIKeyRepository(queries)
 	activityRepository := activityrepo.NewActivityRepository(queries, transactor)
 	groupRepository := grouprepo.NewGroupRepository(queries, transactor, activityRepository)
+	signInRepository := identityrepo.NewSignInRepository(queries, transactor)
+	appleClient := applegateway.NewClient(applegateway.Config{
+		BaseURL:       cfg.AppleBaseURL,
+		BundleID:      cfg.AppleBundleID,
+		KeyID:         cfg.AppleKeyID,
+		PrivateKeyPEM: cfg.ApplePrivateKey,
+		RedirectURL:   cfg.AppleRedirectURL,
+		ServicesID:    cfg.AppleServicesID,
+		TeamID:        cfg.AppleTeamID,
+	})
+	if appleClient.Configured() {
+		slog.Info("apple sign-in enabled", "services_id", cfg.AppleServicesID)
+	} else if appleClient.ConfigError() != nil {
+		slog.Warn("apple sign-in disabled by an unusable private key", "error", appleClient.ConfigError())
+	}
 	authSvc := authservice.NewAuthService(
 		userRepository,
 		apiKeyRepository,
 		sessionRepository,
 		groupRepository,
+		signInRepository,
+		appleClient,
 		domainuser.SignupPolicy{Mode: cfg.SignupMode, AllowedEmails: cfg.SignupAllowedEmails},
 		cfg.SessionTTL,
 	)
 	var localSession api.LocalSessionCreator
 	if cfg.LocalAuthBypass {
-		localBypassSvc := authservice.NewLocalBypassService(userRepository, sessionRepository, cfg.SessionTTL)
+		localBypassSvc := authservice.NewLocalBypassService(signInRepository, sessionRepository, cfg.SessionTTL)
 		bypassUser, err := localBypassSvc.EnsureUser(ctx)
 		if err != nil {
 			return fmt.Errorf("ensure local auth bypass user: %w", err)
@@ -145,7 +164,7 @@ func run(ctx context.Context, cfg config.Config) error {
 		cfg.AgentAuthRegistrationTTL,
 	)
 
-	peopleRepository := peoplerepo.NewPeopleRepository(queries)
+	peopleRepository := peoplerepo.NewPeopleRepository(queries, transactor)
 	ledgerEntryRepository := ledgerentriesrepo.NewLedgerEntryRepository(queries)
 	fxGateway := fxgateway.NewFXGateway(cfg.FXBaseURL, cfg.FXFallbackBaseURLs, redisClient, nil)
 	balanceService := balanceservice.NewBalanceService(ledgerEntryRepository, fxGateway)
@@ -156,7 +175,7 @@ func run(ctx context.Context, cfg config.Config) error {
 	expenseRepository := expenserepo.NewExpenseRepository(queries, transactor, activityRepository)
 	recurringRepository := recurringrepo.NewRecurringRepository(queries, transactor, expenseRepository)
 	expenseService := expenseservice.NewExpenseService(expenseRepository, recurringRepository, receiptStore, fxGateway)
-	accountService := accountservice.NewAccountService(accountRepository, sessionRepository, receiptStore)
+	accountService := accountservice.NewAccountService(accountRepository, sessionRepository, receiptStore, appleClient)
 	conversionRepository := conversionrepo.NewConversionRepository(queries, transactor, activityRepository, ledgerEntryRepository)
 	conversionService := conversionservice.NewConversionService(ledgerEntryRepository, conversionRepository, fxGateway)
 	recurringService := recurringservice.NewRecurringService(recurringRepository)
@@ -164,6 +183,7 @@ func run(ctx context.Context, cfg config.Config) error {
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	defer stopWorkers()
 	go recurringService.Run(workerCtx)
+	go accountService.Run(workerCtx)
 
 	handler := api.New(cfg, api.Dependencies{
 		AuthService:      authSvc,
