@@ -1,0 +1,362 @@
+appId: app.chipin.mobile
+name: Search and every expense filter
+tags: [expenses]
+---
+- runFlow: ../subflows/boot.yaml
+
+# The search screen lists everything, newest first.
+- tapOn: "Search expenses"
+- extendedWaitUntil:
+    visible: "All expenses"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "(Household supplies|Household supplies, .*)"
+    timeout: 20000
+- assertVisible: "(Sunday roast|Sunday roast, .*)"
+
+# Free text search.
+- tapOn: "Search expenses"
+- runFlow: ../subflows/warm-keyboard.yaml
+- inputText: "Rent"
+- pressKey: Enter
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Sunday roast"
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Rent"
+      EFFECT: "You lent"
+      AMOUNT: "[$]960[.]00"
+- tapOn: "Clear search"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Sunday roast|Sunday roast, .*)"
+
+# Group filter.
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "Group: All groups"
+    timeout: 20000
+- tapOn: "Group: All groups"
+- tapOn: "Maple Street(, .*)?"
+- assertVisible: "Group: Maple Street"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove Maple Street filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Sunday roast"
+- assertVisible: "(Household supplies|Household supplies, .*)"
+- tapOn: "Remove Maple Street filter"
+- extendedWaitUntil:
+    notVisible: "Remove Maple Street filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Sunday roast|Sunday roast, .*)"
+
+# Person filter: Sam shares nothing in Maple Street.
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "Person: Anyone"
+    timeout: 20000
+- tapOn: "Person: Anyone"
+- tapOn: "Sam Rivera(, .*)?"
+- assertVisible: "Person: Sam Rivera"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove with Sam Rivera filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Household supplies"
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Time Out Market lunch"
+      EFFECT: "You lent"
+      AMOUNT: "€33[.]08"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Remove with Sam Rivera filter"
+- tapOn: "Remove with Sam Rivera filter"
+- extendedWaitUntil:
+    notVisible: "Remove with Sam Rivera filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Household supplies|Household supplies, .*)"
+
+# Category filter.
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "Category: Every category"
+    timeout: 20000
+- tapOn: "Category: Every category"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Rent"
+- tapOn: "Rent"
+- assertVisible: "Category: Rent"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove Rent filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Sunday roast"
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Rent"
+      EFFECT: "You lent"
+      AMOUNT: "[$]960[.]00"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Remove Rent filter"
+- tapOn: "Remove Rent filter"
+- extendedWaitUntil:
+    notVisible: "Remove Rent filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Sunday roast|Sunday roast, .*)"
+
+# Kind: payments only.
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "Kind: Everything"
+    timeout: 20000
+- tapOn: "Kind: Everything"
+- tapOn: "Payments"
+- assertVisible: "Kind: Payments"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove Payments filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Sunday roast"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "You paid Alex Chen [$]120[.]00(, .*)?"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Remove Payments filter"
+- tapOn: "Remove Payments filter"
+- extendedWaitUntil:
+    notVisible: "Remove Payments filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Sunday roast|Sunday roast, .*)"
+
+# Kind: conversions only. The seed has none.
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "Kind: Everything"
+    timeout: 20000
+- tapOn: "Kind: Everything"
+- tapOn: "Conversions"
+- assertVisible: "Kind: Conversions"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove Conversions filter"
+    timeout: 20000
+- extendedWaitUntil:
+    visible: "No matching expenses[.]"
+    timeout: 20000
+- tapOn: "Remove Conversions filter"
+- extendedWaitUntil:
+    notVisible: "Remove Conversions filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Sunday roast|Sunday roast, .*)"
+
+# Dates: Sunday roast is 4 days old and Roast chicken 60. The picked day, the 15th of the
+# previous month, is between them on every run date.
+- tapOn: "Search expenses"
+- inputText: "roast"
+- pressKey: Enter
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Household supplies"
+- extendedWaitUntil:
+    visible: "(Sunday roast|Sunday roast, .*)"
+    timeout: 20000
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "From: Any date"
+    timeout: 20000
+- tapOn: "From: Any date"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Previous month"
+      - waitForAnimationToEnd
+      - tapOn: "15( .*)?"
+      - tapOn: "OK"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: "Done"
+          index: 1
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove since .* filter"
+    timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runFlow:
+          file: ../subflows/row.yaml
+          env:
+            ROW: "expense-row"
+            NAME: "Sunday roast"
+            VALUE: "Priya Nair paid [$]63[.]75 · .* · Sunday suppers"
+      - runFlow:
+          file: ../subflows/no-row.yaml
+          env:
+            ROW: "expense-row"
+            NAME: "Roast chicken"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "No matching expenses[.]"
+          timeout: 20000
+- tapOn: "Remove since .* filter"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Sunday roast|Sunday roast, .*)"
+- tapOn: "Clear search"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Household supplies|Household supplies, .*)"
+
+# The same day as the end date keeps the other roast.
+- tapOn: "Search expenses"
+- inputText: "roast"
+- pressKey: Enter
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Household supplies"
+- extendedWaitUntil:
+    visible: "(Sunday roast|Sunday roast, .*)"
+    timeout: 20000
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "To: Any date"
+    timeout: 20000
+- tapOn: "To: Any date"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Previous month"
+      - waitForAnimationToEnd
+      - tapOn: "15( .*)?"
+      - tapOn: "OK"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          from:
+            text: "20[0-9][0-9]"
+          direction: DOWN
+      - waitForAnimationToEnd
+      - tapOn:
+          text: "Done"
+          index: 1
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove until .* filter"
+    timeout: 20000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - runFlow:
+          file: ../subflows/row.yaml
+          env:
+            ROW: "expense-row"
+            NAME: "Roast chicken"
+            VALUE: "You paid [$]10[.]00 · .* · Maple Street"
+      - runFlow:
+          file: ../subflows/no-row.yaml
+          env:
+            ROW: "expense-row"
+            NAME: "Sunday roast"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "No matching expenses[.]"
+          timeout: 20000
+- tapOn: "Remove until .* filter"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Sunday roast|Sunday roast, .*)"
+- tapOn: "Clear search"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "(Household supplies|Household supplies, .*)"
+
+# Include deleted, which brings the deleted seed expense back into the list.
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Renters insurance"
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "Include deleted"
+    timeout: 20000
+- tapOn: "Include deleted"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove includes deleted filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Renters insurance(, .*)?"

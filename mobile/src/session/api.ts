@@ -216,7 +216,9 @@ export const fetchLocalBypassToken = async (
     // No cookie: the token arrives in the Authorization response header, which
     // the server only sends to a request it did not already know.
     credentials: "omit",
-    headers: { Accept: "application/json" },
+    // On iOS a replayed response carries no Authorization header.
+    cache: "no-store",
+    headers: { Accept: "application/json", "Cache-Control": "no-cache" },
   })
 
   if (!result.ok) {

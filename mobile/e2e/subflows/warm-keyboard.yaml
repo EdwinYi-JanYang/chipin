@@ -1,0 +1,19 @@
+appId: app.chipin.mobile
+---
+# On iOS the first key press of a process can block for seconds. When the next keys
+# arrive in that time, the app keeps the first character only. One key, seen on the
+# screen before the next one, takes that time.
+- runFlow:
+    when:
+      platform: iOS
+      true: "${!output.keyboardWarm}"
+    commands:
+      - inputText: "|"
+      - extendedWaitUntil:
+          visible: ".*[|]"
+          timeout: 20000
+      - eraseText: 1
+      - extendedWaitUntil:
+          notVisible: ".*[|]"
+          timeout: 20000
+      - evalScript: ${output.keyboardWarm = true}

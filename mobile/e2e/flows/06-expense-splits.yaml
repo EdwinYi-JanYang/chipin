@@ -1,0 +1,349 @@
+appId: app.chipin.mobile
+name: Add an expense with each of the six split methods
+tags: [expenses]
+---
+- runFlow: ../subflows/boot.yaml
+- runFlow:
+    file: ../subflows/open-group.yaml
+    env:
+      NAME: "Sunday suppers"
+      VALUE: "You owe [$]386[.]21"
+
+# 1/6 Equal: the default split, with a preview of each share.
+- runFlow:
+    file: ../subflows/start-expense.yaml
+    env:
+      TITLE: "Split equal"
+- tapOn: "Amount in USD"
+- inputText: "100"
+- pressKey: Enter
+- tapOn: "\\s*equally"
+- extendedWaitUntil:
+    visible: "Equally"
+    timeout: 30000
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Split equally between 5 people"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "You"
+      VALUE: "[$]20[.]00"
+
+# Leaving someone out changes every share, and putting them back restores it.
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Split with Jordan Blake"
+- tapOn: "Split with Jordan Blake"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Split equally between 4 people"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Split with You"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "You"
+      VALUE: "[$]25[.]00"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "Jordan Blake"
+      VALUE: "excluded"
+- tapOn: "Split with Jordan Blake"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Split equally between 5 people"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Split with You"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "You"
+      VALUE: "[$]20[.]00"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Split equal"
+      EFFECT: "You lent"
+      AMOUNT: "[$]80[.]00"
+
+# 2/6 Exact amounts, prefilled with the equal share, must add up to the total.
+- runFlow:
+    file: ../subflows/start-expense.yaml
+    env:
+      TITLE: "Split exact"
+- tapOn: "Amount in USD"
+- inputText: "100"
+- pressKey: Enter
+- tapOn: "\\s*equally"
+- extendedWaitUntil:
+    visible: "Equally"
+    timeout: 30000
+- tapOn: "Exact"
+- runFlow:
+    file: ../subflows/split-value.yaml
+    env:
+      NAME: "You"
+      VALUE: "10"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "[$]10[.]00 left to assign"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Sam Rivera split value"
+- runFlow:
+    file: ../subflows/split-value.yaml
+    env:
+      NAME: "Sam Rivera"
+      VALUE: "30"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "All assigned"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "You split value"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "You"
+      VALUE: "[$]10[.]00"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "Sam Rivera"
+      VALUE: "[$]30[.]00"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Split exact"
+      EFFECT: "You lent"
+      AMOUNT: "[$]90[.]00"
+
+# 3/6 Percentages, which must add up to 100.
+- runFlow:
+    file: ../subflows/start-expense.yaml
+    env:
+      TITLE: "Split percent"
+- tapOn: "Amount in USD"
+- inputText: "100"
+- pressKey: Enter
+- tapOn: "\\s*equally"
+- extendedWaitUntil:
+    visible: "Equally"
+    timeout: 30000
+- tapOn: "Percent"
+- runFlow:
+    file: ../subflows/split-value.yaml
+    env:
+      NAME: "You"
+      VALUE: "5"
+- runFlow:
+    file: ../subflows/split-value.yaml
+    env:
+      NAME: "Sam Rivera"
+      VALUE: "35"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "All assigned"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "You split value"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "You"
+      VALUE: "[$]5[.]00"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "Sam Rivera"
+      VALUE: "[$]35[.]00"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Split percent"
+      EFFECT: "You lent"
+      AMOUNT: "[$]95[.]00"
+
+# 4/6 Shares, as weights.
+- runFlow:
+    file: ../subflows/start-expense.yaml
+    env:
+      TITLE: "Split shares"
+- tapOn: "Amount in USD"
+- inputText: "100"
+- pressKey: Enter
+- tapOn: "\\s*equally"
+- extendedWaitUntil:
+    visible: "Equally"
+    timeout: 30000
+- tapOn: "Shares"
+- runFlow:
+    file: ../subflows/split-value.yaml
+    env:
+      NAME: "You"
+      VALUE: "6"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Total weight 10"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "You split value"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "You"
+      VALUE: "[$]60[.]00"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "Sam Rivera"
+      VALUE: "[$]10[.]00"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Split shares"
+      EFFECT: "You lent"
+      AMOUNT: "[$]40[.]00"
+
+# 5/6 Adjustment: an equal base with per-person amounts on top.
+- runFlow:
+    file: ../subflows/start-expense.yaml
+    env:
+      TITLE: "Split adjust"
+- tapOn: "Amount in USD"
+- inputText: "100"
+- pressKey: Enter
+- tapOn: "\\s*equally"
+- extendedWaitUntil:
+    visible: "Equally"
+    timeout: 30000
+- tapOn: "Adjust"
+- runFlow:
+    file: ../subflows/split-value.yaml
+    env:
+      NAME: "You"
+      VALUE: "10"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Base [$]90[.]00 split equally, adjustments on top"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "You split value"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "You"
+      VALUE: "[$]28[.]00"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "split-row"
+      NAME: "Sam Rivera"
+      VALUE: "[$]18[.]00"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Split adjust"
+      EFFECT: "You lent"
+      AMOUNT: "[$]72[.]00"
+
+# 6/6 Itemized: one line for everyone, with extras spread over it.
+- runFlow:
+    file: ../subflows/start-expense.yaml
+    env:
+      TITLE: "Split itemized"
+- pressKey: Enter
+- tapOn: "\\s*equally"
+- extendedWaitUntil:
+    visible: "Equally"
+    timeout: 30000
+- tapOn: "Itemize"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "([\\uE000-\\uF8FF], )?Add item"
+- tapOn: "([\\uE000-\\uF8FF], )?Add item"
+- tapOn: "Item amount"
+- inputText: "100"
+- pressKey: Enter
+- tapOn: "Item name"
+- inputText: "Pizza"
+- pressKey: Enter
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Tax, tip and fees"
+- tapOn: "Tax, tip and fees"
+- inputText: "10"
+- pressKey: Enter
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Extras spread over the items"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 30000
+- waitForAnimationToEnd
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Split itemized"
+      EFFECT: "You lent"
+      AMOUNT: "[$]88[.]00"

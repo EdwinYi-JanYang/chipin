@@ -1,0 +1,59 @@
+appId: app.chipin.mobile
+name: Join a group from an invite link and by pasting a token
+tags: [join]
+---
+- runFlow: ../subflows/boot.yaml
+
+# A deep link opens the invite in the app. Dev is already in this group, so the
+# screen says so and offers the group instead of a second join.
+- openLink: "chipin://join/${INVITE_TOKEN}"
+# iOS asks before it hands a link to an app.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "(Open in .ChipIn.[?]|Join Sunday suppers)"
+          timeout: 30000
+      - runFlow:
+          when:
+            visible: "Open in .ChipIn.[?]"
+          commands:
+            - tapOn: "Open"
+- extendedWaitUntil:
+    visible: "Join Sunday suppers"
+    timeout: 90000
+- assertVisible: "5 members"
+- assertVisible: "You are already a member of Sunday suppers[.]"
+- tapOn: "Open Sunday suppers"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 20000
+- waitForAnimationToEnd
+- assertVisible: "Sunday suppers"
+- assertVisible: "You owe Sam Rivera [$]386[.]21"
+
+# Pasting the token by hand lands on the same screen.
+- runFlow: ../subflows/back.yaml
+- tapOn: "([\\uE000-\\uF8FF], Groups(, .*)?|Groups, tab.*)"
+- extendedWaitUntil:
+    visible: "New group"
+    timeout: 45000
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Join a group"
+- tapOn: "Join a group"
+- extendedWaitUntil:
+    visible: "Paste the invite link[.]"
+    timeout: 20000
+- tapOn:
+    id: "Invite link or token"
+- runFlow: ../subflows/warm-keyboard.yaml
+- inputText: "${INVITE_TOKEN}"
+- pressKey: Enter
+- waitForAnimationToEnd
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "You are already a member of Sunday suppers[.]"
+    timeout: 20000

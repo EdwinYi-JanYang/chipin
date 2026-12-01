@@ -1,0 +1,86 @@
+appId: app.chipin.mobile
+name: Attach a receipt photo to an expense and open it again
+tags: [expenses]
+---
+- runFlow: ../subflows/boot.yaml
+- runFlow:
+    file: ../subflows/open-group.yaml
+    env:
+      NAME: "Maple Street"
+      VALUE: "You owe [$]780[.]31"
+- runFlow:
+    file: ../subflows/start-expense.yaml
+    env:
+      TITLE: "Hardware store"
+- tapOn: "Amount in USD"
+- inputText: "12.40"
+- pressKey: Enter
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "More(, .)?"
+- tapOn: "More(, .)?"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Attach a receipt"
+- tapOn: "([\\uE000-\\uF8FF], )?Photos"
+- runFlow:
+    when:
+      true: ${PLATFORM == "android"}
+    commands:
+      # The system photo picker lists the fixture by when it was taken.
+      - extendedWaitUntil:
+          visible: ".*(taken on|Photo from|Today).*"
+          timeout: 45000
+      - tapOn:
+          text: ".*(taken on|Photo from).*"
+          index: 0
+- runFlow:
+    when:
+      true: ${PLATFORM == "ios"}
+    commands:
+      - extendedWaitUntil:
+          visible: "(Photos|Recents|Albums)"
+          timeout: 45000
+      - tapOn:
+          point: "25%,30%"
+- extendedWaitUntil:
+    notVisible: "Attach a receipt"
+    timeout: 45000
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Remove receipt"
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 30000
+- waitForAnimationToEnd
+
+# The image loads from the server, which a broken receipt would not.
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Hardware store"
+      EFFECT: "You lent"
+      AMOUNT: "[$]4[.]96"
+- tapOn: "Hardware store(, .*)?"
+- extendedWaitUntil:
+    visible: "Paid by"
+    timeout: 30000
+- assertVisible: "Hardware store"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "View receipt full screen"
+- assertNotVisible: "Open receipt in another app"
+- tapOn: "View receipt full screen"
+- extendedWaitUntil:
+    visible: "Close receipt"
+    timeout: 20000
+- tapOn: "Close receipt"
+- extendedWaitUntil:
+    notVisible: "Close receipt"
+    timeout: 20000
+- assertVisible: "View receipt full screen"

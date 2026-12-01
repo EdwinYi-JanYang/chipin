@@ -1,0 +1,48 @@
+appId: app.chipin.mobile
+name: A currency the first rates provider does not publish converts through the fallback
+tags: [currency]
+---
+- runFlow: ../subflows/boot.yaml
+- tapOn: "([\\uE000-\\uF8FF], Friends(, .*)?|Friends, tab.*)"
+
+# Priya's balance is held in yen and Taiwan dollars; the first provider has no
+# Taiwan dollar rate, so this only converts when the fallback is wired up.
+- runFlow:
+    file: ../subflows/open-row.yaml
+    env:
+      ROW: "friend-row"
+      NAME: "Priya Nair"
+      VALUE: "you are owed NT[$]480[.]00"
+- extendedWaitUntil:
+    visible: "Priya owes you .*"
+    timeout: 30000
+- assertVisible: "Priya owes you (¥2,400 and Priya owes you NT[$]480[.]00|NT[$]480[.]00 and Priya owes you ¥2,400)"
+- waitForAnimationToEnd
+- tapOn: "More actions"
+- tapOn: "([\\uE000-\\uF8FF], )?Convert direct balance to one currency"
+- extendedWaitUntil:
+    visible: "After converting"
+    timeout: 20000
+
+# ¥2,400 plus NT$480.00 is $30.00 at the stub's rates.
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "conversion-leg"
+      NAME: "You"
+      VALUE: "[$]30[.]00"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "conversion-leg"
+      NAME: "Priya Nair"
+      VALUE: "-[$]30[.]00"
+- tapOn: "Convert to USD"
+- extendedWaitUntil:
+    visible: "Balances are in USD"
+    timeout: 20000
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Priya owes you [$]30[.]00"
+    timeout: 20000
+- assertNotVisible: "(Direct: |Priya owes you ).*NT[$]480[.]00.*"

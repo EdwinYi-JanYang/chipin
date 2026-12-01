@@ -1,0 +1,38 @@
+appId: app.chipin.mobile
+name: Home, group and expense detail in dark appearance
+tags: [dark]
+---
+- runFlow: ../subflows/boot.yaml
+
+# Home in dark appearance.
+- runFlow:
+    file: ../subflows/row.yaml
+    env:
+      ROW: "balance-row"
+      NAME: "Alex Chen"
+      VALUE: "you owe [$]780[.]31"
+- takeScreenshot: dark-home
+
+# A group in dark appearance.
+- runFlow:
+    file: ../subflows/open-group.yaml
+    env:
+      NAME: "Lisbon trip"
+      VALUE: "You are owed €127[.]73"
+- assertVisible: "Alex Chen owes you €127[.]73"
+- takeScreenshot: dark-group
+
+# An expense detail in dark appearance.
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Uber to the airport"
+      EFFECT: "You lent"
+      AMOUNT: "€14[.]80"
+- tapOn: "Uber to the airport(, .*)?"
+- extendedWaitUntil:
+    visible: "Paid by"
+    timeout: 20000
+- assertVisible: "Uber to the airport"
+- assertVisible: "€18[.]50"
+- takeScreenshot: dark-expense

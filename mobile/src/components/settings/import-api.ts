@@ -71,6 +71,9 @@ const uploadCsv = async (
     httpMethod: "POST",
     mimeType: file.mimeType,
     parameters,
+    // On iOS, expo-file-system 58 creates its default background session off the
+    // main thread, which stops the app.
+    sessionType: "foreground",
     uploadType: UploadType.MULTIPART,
   })
 

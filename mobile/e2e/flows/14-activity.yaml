@@ -1,0 +1,47 @@
+appId: app.chipin.mobile
+name: Activity - the feed by day, and a row opens the expense it is about
+tags: [activity]
+---
+- runFlow: ../subflows/boot.yaml
+- tapOn: "([\\uE000-\\uF8FF], Activity(, .*)?|Activity, tab.*)"
+
+# The feed is grouped by day and lists what happened in each group.
+- extendedWaitUntil:
+    visible: "Today"
+    timeout: 45000
+- assertVisible: ".*You added Taipei night market.*"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: ".*You recorded .*"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: ".* in Maple Street.*"
+
+# A row opens the expense it is about.
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: ".*You added Taipei night market.*"
+- tapOn: ".*You added Taipei night market.*"
+- extendedWaitUntil:
+    visible: "Paid by"
+    timeout: 30000
+- assertVisible: "Taipei night market"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "person-line"
+      NAME: "You paid"
+      VALUE: "NT[$]960[.]00"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "person-line"
+      NAME: "Priya Nair"
+      VALUE: "NT[$]480[.]00"
+- runFlow: ../subflows/back.yaml
+- extendedWaitUntil:
+    visible: "Today"
+    timeout: 30000

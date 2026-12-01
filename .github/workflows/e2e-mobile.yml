@@ -1,0 +1,492 @@
+name: e2e-mobile
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      flows:
+        description: Comma-separated flow names, empty runs the whole suite
+        required: false
+        type: string
+      ios:
+        description: Also build the iOS app and run the flows on a simulator (macOS runners)
+        required: false
+        default: false
+        type: boolean
+      fresh_native:
+        description: Build the native iOS app even when a cached one matches
+        required: false
+        default: false
+        type: boolean
+
+# Runs queue instead of cancelling: a cancelled run is a wasted build.
+concurrency:
+  group: e2e-mobile-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MAESTRO_VERSION_IOS: 2.6.1
+  # Maestro 2.5 and later replace TCP port forwarding with a direct adb socket
+  # that does not reach the emulator in CI, which is what hung the suite;
+  # Expo pins 2.4.0 on Android for the same reason.
+  MAESTRO_VERSION_ANDROID: 2.4.0
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+  E2E_MOBILE_FLOW_TIMEOUT: 600
+  # The harness origin as each platform reaches this machine, baked in as the
+  # build's default server so the connect screen offers it before anyone types.
+  E2E_IOS_ORIGIN: http://127.0.0.1:15173
+  E2E_ANDROID_ORIGIN: http://10.0.2.2:15173
+
+# The app is built once per platform and tested in shards, so no job carries the
+# whole suite. iOS runs only on a manual run with the `ios` input. On iOS a JS change goes into the native app that is already built.
+
+jobs:
+  build-ios:
+    name: iOS build
+    if: ${{ inputs.ios }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: pods-${{ runner.os }}-${{ hashFiles('mobile/package.json') }}
+          restore-keys: pods-${{ runner.os }}-
+
+      # Expo's Swift package asks for Swift tools 6.2, so the image's default
+      # Xcode 16 is too old; `patches/expo-modules-jsi@58.0.24.patch` carries
+      # Expo's own fix for the concurrency error Xcode 26 reports.
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.4.1.app
+          xcodebuild -version
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Name the native app and the commit
+        id: key
+        run: |
+          echo "EXPO_PUBLIC_DEFAULT_SERVER_URL=$E2E_IOS_ORIGIN" >> "$GITHUB_ENV"
+          echo "EXPO_PUBLIC_BUILD_COMMIT=chipin-build-commit:$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          key="$(EXPO_PUBLIC_DEFAULT_SERVER_URL="$E2E_IOS_ORIGIN" mobile/e2e/ci/ios-native-key.sh)"
+          echo "native=$key" >> "$GITHUB_OUTPUT"
+          echo "native app key: $key"
+
+      - name: Restore the native app
+        id: native
+        if: inputs.fresh_native != true
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: mobile/.native/ChipIn.app
+          key: ${{ steps.key.outputs.native }}
+
+      - name: Install ccache
+        if: steps.native.outputs.cache-hit != 'true'
+        env:
+          CCACHE_RELEASE: 4.14.2
+          CCACHE_SHA256: cf240009630b605b775c7c5c7b7105a3b196c79f31af322c1557969aa28003fc
+        run: |
+          name="ccache-$CCACHE_RELEASE-darwin"
+          curl -fsSL -o "$RUNNER_TEMP/ccache.tar.gz" "https://github.com/ccache/ccache/releases/download/v$CCACHE_RELEASE/$name.tar.gz"
+          echo "$CCACHE_SHA256  $RUNNER_TEMP/ccache.tar.gz" | shasum -a 256 -c
+          mkdir -p "$RUNNER_TEMP/ccache-bin"
+          tar -xzf "$RUNNER_TEMP/ccache.tar.gz" -C "$RUNNER_TEMP/ccache-bin"
+          bin="$(dirname "$(find "$RUNNER_TEMP/ccache-bin" -type f -name ccache)")"
+          "$bin/ccache" --version | head -1
+          cp mobile/node_modules/react-native/scripts/xcode/ccache.conf "$RUNNER_TEMP/ccache.conf"
+          {
+            echo
+            echo "cache_dir = $GITHUB_WORKSPACE/.ccache"
+            echo "base_dir = $GITHUB_WORKSPACE"
+            echo "hash_dir = false"
+            echo "compiler_check = content"
+            echo "max_size = 700M"
+          } >> "$RUNNER_TEMP/ccache.conf"
+          echo "CCACHE_CONFIGPATH=$RUNNER_TEMP/ccache.conf" >> "$GITHUB_ENV"
+          # https://github.com/react/react-native/issues/55381
+          echo "CCACHE_BINARY=$bin/ccache" >> "$GITHUB_ENV"
+          echo "USE_CCACHE=1" >> "$GITHUB_ENV"
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Restore ccache
+        id: ccache
+        if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-ios-${{ steps.key.outputs.native }}
+          restore-keys: |
+            ccache-ios-${{ steps.key.outputs.native }}-partial
+            ccache-ios-
+
+      - name: Build the native app
+        id: build
+        if: steps.native.outputs.cache-hit != 'true'
+        timeout-minutes: 40
+        run: |
+          started=$(date +%s)
+          sudo xcodebuild -runFirstLaunch
+          ccache --zero-stats
+          mobile/e2e/ci/ios-build.sh
+          echo "BUILD_SECONDS=$(( $(date +%s) - started ))" | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p mobile/.native
+          ditto mobile/.derived-data/Build/Products/Release-iphonesimulator/ChipIn.app mobile/.native/ChipIn.app
+
+      - name: Show the ccache statistics
+        if: always() && steps.ccache.outcome == 'success'
+        run: |
+          ccache --show-stats --verbose
+          ccache --print-stats | awk '/^(direct_cache_hit|preprocessed_cache_hit|cache_miss)\t/ { calls += $2 }
+            END { if (calls == 0) print "::warning::the compile did not use ccache" }'
+
+      - name: Save ccache
+        if: always() && steps.ccache.outcome == 'success' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .ccache
+          key: ccache-ios-${{ steps.key.outputs.native }}${{ steps.build.outcome != 'success' && '-partial' || '' }}
+
+      - name: Use the app that was just built
+        if: steps.native.outputs.cache-hit != 'true'
+        run: ditto mobile/.native/ChipIn.app "$RUNNER_TEMP/app/ChipIn.app"
+
+      - name: Put the JS of this commit into the native app
+        if: steps.native.outputs.cache-hit == 'true'
+        run: |
+          started=$(date +%s)
+          mobile/e2e/ci/ios-repack.sh mobile/.native/ChipIn.app "$RUNNER_TEMP/app/ChipIn.app"
+          echo "REPACK_SECONDS=$(( $(date +%s) - started ))" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the app against the checkout
+        run: mobile/e2e/ci/ios-verify.sh "$RUNNER_TEMP/app/ChipIn.app"
+
+      - name: Save the native app
+        if: steps.native.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: mobile/.native/ChipIn.app
+          key: ${{ steps.key.outputs.native }}
+
+      - name: Package the app
+        run: |
+          cd "$RUNNER_TEMP/app"
+          ditto -c -k --sequesterRsrc --keepParent ChipIn.app "$RUNNER_TEMP/ios-app.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-app
+          path: ${{ runner.temp }}/ios-app.zip
+          retention-days: 3
+
+  test-ios:
+    name: iOS flows ${{ matrix.shard }}/4
+    needs: build-ios
+    if: ${{ inputs.ios }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      E2E_MOBILE_SHARD: ${{ matrix.shard }}/4
+      E2E_MOBILE_FLOWS: ${{ inputs.flows }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ./api/go.mod
+          cache-dependency-path: ./api/go.sum
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Start the stack
+        run: |
+          started=$(date +%s)
+          e2e/up.sh
+          echo "STACK_SECONDS=$(( $(date +%s) - started ))" >> "$GITHUB_ENV"
+
+      - name: Install Maestro
+        run: |
+          for attempt in 1 2 3; do
+            curl -Ls "https://get.maestro.mobile.dev" | MAESTRO_VERSION="$MAESTRO_VERSION_IOS" bash
+            if "$HOME/.maestro/bin/maestro" --version; then
+              echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+            [ "$attempt" = 3 ] && exit 1
+            rm -rf "$HOME/.maestro"
+            sleep 10
+          done
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ios-app
+          path: ${{ runner.temp }}/ios-app
+
+      - name: Boot a simulator and install the app
+        run: |
+          set -x
+          sudo xcode-select -s /Applications/Xcode_26.4.1.app
+          xcrun simctl erase all
+          device="$(xcrun simctl list devices available | grep -E 'iPhone 1[6-9]|iPhone 2[0-9]' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')"
+          echo "MAESTRO_UDID=$device" >> "$GITHUB_ENV"
+          xcrun simctl boot "$device" || true
+          xcrun simctl bootstatus "$device"
+          # The first focus of a fresh simulator otherwise covers the keyboard
+          # with an introduction that has its own "Continue" button.
+          xcrun simctl spawn "$device" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+          # It posts an Apple Intelligence banner over the app's header some
+          # minutes after boot, and a tap on Back then opens Settings.
+          xcrun simctl spawn "$device" launchctl disable system/com.apple.followupd
+          loaded=1
+          for _ in $(seq 1 15); do
+            xcrun simctl spawn "$device" launchctl bootout system/com.apple.followupd || true
+            if ! xcrun simctl spawn "$device" launchctl list | grep com.apple.followupd; then
+              loaded=0
+              break
+            fi
+            sleep 2
+          done
+          if [ "$loaded" = 1 ]; then
+            echo "::error::followupd is still loaded"
+            exit 1
+          fi
+          ditto -x -k "$RUNNER_TEMP/ios-app/ios-app.zip" "$RUNNER_TEMP/app"
+          xcrun simctl install "$device" "$RUNNER_TEMP/app/ChipIn.app"
+          xcrun simctl addmedia "$device" mobile/e2e/fixtures/receipt.png
+          # "On My iPhone" is this group container, which Files makes on first launch.
+          xcrun simctl launch "$device" com.apple.DocumentsApp
+          storage=""
+          for _ in $(seq 1 30); do
+            storage="$(xcrun simctl get_app_container "$device" com.apple.DocumentsApp groups | awk -F'\t' '$1 == "group.com.apple.FileProvider.LocalStorage" { print $2 }')"
+            [ -n "$storage" ] && break
+            sleep 2
+          done
+          if [ -z "$storage" ]; then
+            echo "::error::Files has no local storage container"
+            xcrun simctl get_app_container "$device" com.apple.DocumentsApp groups
+            exit 1
+          fi
+          mkdir -p "$storage/File Provider Storage"
+          cp mobile/e2e/fixtures/splitwise.csv "$storage/File Provider Storage/splitwise.csv"
+          xcrun simctl terminate "$device" com.apple.DocumentsApp
+
+      - name: Run the flows
+        timeout-minutes: 25
+        run: mobile/e2e/run.sh ios
+
+      - name: Collect the app log
+        if: always()
+        timeout-minutes: 5
+        run: |
+          xcrun simctl spawn "${MAESTRO_UDID}" log show --last 30m --style compact --predicate 'process == "ChipIn"' > ios-app.log 2>/dev/null || true
+
+      - name: Upload the failures
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-ios-${{ matrix.shard }}
+          include-hidden-files: true
+          path: |
+            mobile/e2e/.run
+            e2e/.run/logs
+            ios-app.log
+          if-no-files-found: ignore
+
+      - name: Stop the stack
+        if: always()
+        run: e2e/down.sh
+
+  build-android:
+    name: Android build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Gradle's own caches come from setup-gradle; this keeps the app module's
+      # build directory, so a JS-only change only re-bundles and re-packages.
+      - name: Cache the Android build directory
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/app/build
+          key: gradle-build-${{ runner.os }}-${{ hashFiles('mobile/package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'mobile/app.config.ts', 'mobile/plugins/**', 'patches/**') }}
+          restore-keys: gradle-build-${{ runner.os }}-
+
+      - name: Cache the built APK
+        id: apk
+        uses: actions/cache@v4
+        with:
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          key: android-${{ hashFiles('.github/workflows/e2e-mobile.yml', 'mobile/package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'mobile/app.config.ts', 'mobile/plugins/**', 'patches/**', 'mobile/tsconfig.json', 'mobile/src/**', 'mobile/assets/**') }}
+
+      - name: Install dependencies
+        if: steps.apk.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate the native project
+        if: steps.apk.outputs.cache-hit != 'true'
+        working-directory: mobile
+        env:
+          EXPO_PUBLIC_DEFAULT_SERVER_URL: ${{ env.E2E_ANDROID_ORIGIN }}
+        run: npx expo prebuild --clean --platform android
+
+      - name: Build the release APK
+        if: steps.apk.outputs.cache-hit != 'true'
+        timeout-minutes: 30
+        working-directory: mobile/android
+        env:
+          EXPO_PUBLIC_DEFAULT_SERVER_URL: ${{ env.E2E_ANDROID_ORIGIN }}
+        run: |
+          started=$(date +%s)
+          ./gradlew assembleRelease -PreactNativeArchitectures=x86_64 --console=plain
+          echo "BUILD_SECONDS=$(( $(date +%s) - started ))" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 3
+
+  test-android:
+    name: Android flows ${{ matrix.shard }}/4
+    needs: build-android
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    env:
+      E2E_MOBILE_SHARD: ${{ matrix.shard }}/4
+      E2E_MOBILE_FLOWS: ${{ inputs.flows }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: ./api/go.mod
+          cache-dependency-path: ./api/go.sum
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Start the stack
+        run: |
+          started=$(date +%s)
+          e2e/up.sh
+          echo "STACK_SECONDS=$(( $(date +%s) - started ))" >> "$GITHUB_ENV"
+
+      - name: Install Maestro
+        run: |
+          for attempt in 1 2 3; do
+            curl -Ls "https://get.maestro.mobile.dev" | MAESTRO_VERSION="$MAESTRO_VERSION_ANDROID" bash
+            if "$HOME/.maestro/bin/maestro" --version; then
+              echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+            [ "$attempt" = 3 ] && exit 1
+            rm -rf "$HOME/.maestro"
+            sleep 10
+          done
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: ${{ runner.temp }}/apk
+
+      # The action runs each script line in its own shell, so the suite has to be
+      # one line whose exit code is the suite's.
+      - name: Run the flows on the emulator
+        timeout-minutes: 40
+        uses: reactivecircus/android-emulator-runner@v2.38.0
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          disk-size: 6G
+          ram-size: 4096
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -camera-front none
+          script: |
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS
+            adb shell settings put secure immersive_mode_confirmations confirmed
+            adb shell input keyevent 3
+            adb install -r "$RUNNER_TEMP/apk/app-release.apk"
+            adb push mobile/e2e/fixtures/splitwise.csv /sdcard/Download/splitwise.csv
+            adb push mobile/e2e/fixtures/receipt.png /sdcard/Pictures/receipt.png
+            adb shell am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Pictures/receipt.png
+            adb logcat -c
+            mobile/e2e/run.sh android
+
+      # adb blocks forever once the emulator-runner has torn the device down.
+      - name: Collect the device log
+        if: always()
+        timeout-minutes: 3
+        run: timeout 60 adb logcat -d > android-logcat.log || true
+
+      - name: Upload the failures
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maestro-android-${{ matrix.shard }}
+          include-hidden-files: true
+          path: |
+            mobile/e2e/.run
+            e2e/.run/logs
+            android-logcat.log
+          if-no-files-found: ignore
+
+      - name: Stop the stack
+        if: always()
+        run: e2e/down.sh

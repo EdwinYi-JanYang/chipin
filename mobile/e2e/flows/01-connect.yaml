@@ -1,0 +1,86 @@
+appId: app.chipin.mobile
+name: Connect, sign out and back in, change server
+tags: [connect]
+---
+# Start from a device that knows no server, whatever an earlier flow left.
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "(Connect to your server|This server signs you in for local development.|Home)"
+    timeout: 30000
+- runFlow:
+    when:
+      notVisible: "Connect to your server"
+    file: ../subflows/forget-server.yaml
+
+# The build has a default server, so the screen offers it first.
+- assertVisible: "Connect to your server"
+- assertVisible: "ChipIn runs on the official server[.] Continue, or connect to your own[.]"
+- assertVisible: "Official ChipIn server"
+- assertVisible: "Continue"
+
+# "Use my own server" swaps the offer for the address field.
+- tapOn: "Use my own server"
+- assertVisible: "ChipIn runs on your own server[.] Enter its address[.]"
+- assertVisible: "For example chipin[.]example[.]com"
+
+# A server that does not answer keeps the person on this screen with a reason.
+- tapOn:
+    id: "Server address"
+- runFlow: ../subflows/warm-keyboard.yaml
+- inputText: "http://127.0.0.1:1"
+- pressKey: Enter
+- tapOn:
+    text: "Connect"
+    optional: true
+- extendedWaitUntil:
+    visible: "Could not reach this server[.] Check the address and try again[.]"
+    timeout: 30000
+
+# The harness origin is plain http, so the screen says so before connecting.
+- tapOn:
+    id: "Server address"
+- eraseText: 60
+- eraseText: 60
+- inputText: "${SERVER_URL}"
+- assertVisible: "Traffic to this server is not encrypted[.]"
+- pressKey: Enter
+- tapOn:
+    text: "Connect"
+    optional: true
+
+# A local-bypass server signs in without a screen and lands on Home.
+- extendedWaitUntil:
+    visible: "Overall, you owe [$]741[.]86"
+    timeout: 60000
+
+# Sign out, then sign in again with Continue.
+- tapOn: "([\\uE000-\\uF8FF], Settings(, .*)?|Settings, tab.*)"
+- extendedWaitUntil:
+    visible: "(Dev User|Dev User, .*)"
+    timeout: 45000
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Sign out"
+- tapOn: "Sign out"
+- tapOn:
+    text: "Sign out"
+    below: "You can sign in again with the same server[.]"
+    rightOf: "Cancel"
+- extendedWaitUntil:
+    visible: "This server signs you in for local development[.]"
+    timeout: 20000
+- assertVisible: "Sign in"
+- tapOn: "Continue"
+- extendedWaitUntil:
+    visible: "Overall, you owe [$]741[.]86"
+    timeout: 60000
+
+# Change server forgets the origin and comes back to the connect screen.
+- runFlow: ../subflows/forget-server.yaml
+- assertVisible: "Connect to your server"
+- runFlow: ../subflows/connect.yaml
+- extendedWaitUntil:
+    visible: "Overall, you owe [$]741[.]86"
+    timeout: 60000

@@ -126,12 +126,14 @@ export function GroupBalances({
               <View key={member.person.id}>
                 {index > 0 ? <Divider /> : null}
                 <View
+                  collapsable={false}
                   style={{
                     alignItems: "center",
                     flexDirection: "row",
                     gap: 12,
                     paddingVertical: 10,
                   }}
+                  testID="member-balance"
                 >
                   <Avatar
                     id={member.person.id}
@@ -181,11 +183,13 @@ export function GroupBalances({
                 {index > 0 ? <Divider /> : null}
                 <View style={{ gap: 6, paddingVertical: 10 }}>
                   <View
+                    collapsable={false}
                     style={{
                       alignItems: "baseline",
                       flexDirection: "row",
                       gap: 8,
                     }}
+                    testID="debt-line"
                   >
                     <AppText
                       numberOfLines={2}

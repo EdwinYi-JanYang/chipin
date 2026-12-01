@@ -125,12 +125,14 @@ export function GroupTotals({
                 ) : (
                   categoryData.map((entry) => (
                     <View
+                      collapsable={false}
                       key={entry.category}
                       style={{
                         alignItems: "center",
                         flexDirection: "row",
                         gap: 10,
                       }}
+                      testID="category-line"
                     >
                       <CategoryIcon category={entry.category} size={28} />
                       <AppText

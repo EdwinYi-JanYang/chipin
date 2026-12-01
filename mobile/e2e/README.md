@@ -1,0 +1,143 @@
+# Mobile end-to-end suite
+
+Maestro drives the real app, built natively and installed on a simulator or an
+emulator, against the same stack the web suite uses: `e2e/up.sh` starts the API,
+the web origin and the fake FX server, and every flow talks to that stack
+through the app's own connect screen. No Metro, no Expo Go, no mocking inside
+the app.
+
+```bash
+e2e/up.sh                     # API on 18080, web on 15173, fake FX on 18090
+mobile/e2e/run.sh android     # or: mobile/e2e/run.sh ios
+mobile/e2e/run.sh android mobile/e2e/flows/07-expense-detail.yaml
+```
+
+Each flow gets a fresh database: the runner calls `e2e/reset.sh` before every
+file, so a flow never depends on what another flow left behind, and it can be
+run on its own. Output lands in `mobile/e2e/.run/<flow>/`: the Maestro JUnit
+report, screenshots and hierarchies for every failed step, the reset log and
+the device log. CI uploads that directory with `e2e/.run/logs` when a job
+fails.
+
+## What the suite covers
+
+Android runs on each pull request and on each push to `main`. iOS runs only on request and
+is not verified green. The iOS column shows the flows written for both platforms.
+
+| Flow | File | Android | iOS |
+| --- | --- | --- | --- |
+| Connect, sign out, sign in, change server | `01-connect.yaml` | ✅ | ✅ |
+| Home: net position, per-currency rows, settle-up | `02-home.yaml` | ✅ | ✅ |
+| Groups list, create a group, delete it | `03-groups.yaml` | ✅ | ✅ |
+| Group balances, debts, totals charts | `04-group-balances.yaml` | ✅ | ✅ |
+| Group settings: name, kind, currency, split, members, invite, archive | `05-group-settings.yaml` | ✅ | ✅ |
+| All six split methods on one expense each | `06-expense-splits.yaml` | ✅ | ✅ |
+| Expense detail: lines, notes, comments, history, edit, delete, undo | `07-expense-detail.yaml` | ✅ | ✅ |
+| Search and every expense filter | `08-expense-search.yaml` | ✅ | ✅ |
+| Convert a group balances, the undo alert, the conversion row and detail | `09-currency-group.yaml` | ✅ | ✅ |
+| Convert a friend direct balance | `10-currency-friend.yaml` | ✅ | ✅ |
+| A currency the first rates provider skips converts through the fallback | `11-currency-fallback.yaml` | ✅ | ✅ |
+| Friends: add, detail, settle up, remind, remove | `12-people.yaml` | ✅ | ✅ |
+| Join a group by invite link and by pasted token | `13-join.yaml` | ✅ | ✅ |
+| Activity: the feed by day, and a row opens its expense | `14-activity.yaml` | ✅ | ✅ |
+| Settings: profile, recurring, export share sheet, agent keys, server | `15-settings.yaml` | ✅ | ✅ |
+| Home, group and expense detail in dark appearance | `16-dark.yaml` | ✅ | ✅ |
+| Attach a receipt photo and open it again | `17-expense-receipt.yaml` | ✅ | ✅ |
+| Delete the account, sign back in on an empty ledger | `18-delete-account.yaml` | ✅ | ✅ |
+| Splitwise CSV import: document picker, mapping, imported amounts | `19-import.yaml` | ✅ | ✅ |
+| Activity of a second person: unread count, read on view, mark all read | `20-activity-unread.yaml` | ✅ | ✅ |
+| Join a second person's groups: claim a placeholder, join as new | `21-join-second-person.yaml` | ✅ | ✅ |
+| Multiple payers, a note, a comment added and deleted | `22-expense-payers.yaml` | ✅ | ✅ |
+| The no-rate message, a direct conversion undone and restored, its activity | `23-currency-no-rate.yaml` | ✅ | ✅ |
+| Group members: person, placeholder, removal; export of one group | `24-group-members.yaml` | ✅ | ✅ |
+
+On Android, CI builds a release APK for the emulator and runs the flows in four
+shards, so one slow flow does not hold the rest. Every flow runs under a
+hard timeout, and a run that passes its budget fails with its screenshots,
+hierarchies and logs uploaded.
+
+The CI build bakes the harness origin in as the app's default server
+(`EXPO_PUBLIC_DEFAULT_SERVER_URL`), so a run starts on the connect screen with
+"Continue" already pointing at the stack, the way a release build points at
+getchipin.app. A local run without that variable types the address instead;
+`subflows/connect.yaml` handles both.
+
+Android and iOS expose the same React Native views differently: a tappable row
+is one merged accessibility label on iOS ("Lisbon trip, 5 people, You are owed
+€127.73") and separate text nodes on Android. An assertion on a row goes through
+`subflows/row.yaml` (or `open-row.yaml`, `expense.yaml`, `line.yaml` and
+`no-row.yaml`), which names the row by its `testID` and requires the person and
+the amount in the same row. A bare amount or name elsewhere on the screen does
+not satisfy it. Write `[$]` and `[.]` in those values: they are regexes.
+
+A plain line that pairs a person with an amount needs `collapsable={false}`
+beside its `testID`: React Native otherwise lifts the texts out of the view, and
+no device then reports them as its descendants.
+
+A row's name also stays in the list under a pushed screen, so wait for something
+only the new screen has (`More group actions`, `Paid by`) after opening it.
+
+Each flow runs once. There is no retry: a flow that passes on a second try has a
+cause to find.
+
+### iOS, on request only
+
+Start iOS by hand: `gh workflow run e2e-mobile.yml --ref <branch> -f ios=true` (add
+`-f flows=01-connect,13-join` for a few flows). It needs five macOS runners.
+
+Open risks on iOS, not explained yet:
+
+- **Typed text loss**: after a slow first key press (1 to 3 s), the app kept only the
+  first letter of the text ("S" of "Split equal", "k" of an invite token). The cause is
+  not proven. `warm-keyboard.yaml` avoids the condition, so the suite can hide it.
+- **Lost Back tap**: in one run the app did not react to a Back tap that UIKit received
+  (flow 20).
+
+### The iOS build
+
+CI compiles the native iOS app only when `ci/ios-native-key.sh` gives a new key:
+the Expo fingerprint, the lockfile, patches, plugins, app config, assets, build
+script, Xcode, the runner image and the default server. A compile uses ccache.
+With a known key, `ci/ios-repack.sh` puts the JS, assets and app config of the
+checkout into the cached app. `ci/ios-verify.sh` then fails the job unless the app
+holds the commit, assets and app config of the checkout, whichever way it was made.
+The `fresh_native` input of the workflow compiles even when the key is known.
+
+### Not covered, and why
+
+- **Push notifications** are not sent by the harness: there is no APNs/FCM
+  provider, so the notification path has nothing to assert.
+- **Camera receipt capture** (`Camera` beside `Photos`) has no purpose in a
+  headless runner: the emulator's virtual camera has no scene. The photo
+  picker path stands in for it.
+- **OAuth sign-in** is the web app's consent screen; the mobile app links out
+  to a browser, which Maestro cannot drive here. The suite covers the local
+  bypass and the token the server hands back.
+- **Deep links from outside the app** (a real `https://` link tapped in
+  Messages) need a second app to tap it; `openLink` opens the same URL scheme
+  the app registers.
+- **The unread dot on one activity row**: the screen marks the rows it shows as
+  read after one second, which is less than one Maestro lookup can take.
+  `20-activity-unread.yaml` asserts the unread count instead.
+- **The unread badge on the iOS tab bar**: iOS reports the tab as one label
+  without its badge, so the flow asserts the badge on Android only.
+- **A matching sign-in that claims a placeholder by email** happens on the
+  server at sign-in; the suite covers the claim from an invite.
+- **The content of the exported CSV**: the share sheet shows its name only.
+- **The address in a shared or copied invite** is not read from the platform
+  sheet or the clipboard; the flow asserts that the sheet opens and that the
+  copy is confirmed.
+
+## Adding a flow
+
+1. Drop `NN-name.yaml` into `flows/`. The runner picks it up in name order.
+2. Start with `- runFlow: ../subflows/boot.yaml`, which connects the app to the
+   harness, signs in and waits for Home.
+3. Reach for a `text`/regex first. Add a `testID` to the component only when a
+   control has no stable label, and keep that change in its own commit.
+4. Put server state that the flow needs in `setup/NN-name.py`, which the runner
+   starts after the reset. `setup/harness.py` signs a second person in through
+   `POST /test/auth/session`; `write_env` hands `INVITE_TOKEN` and `PASTE_TOKEN`
+   to the flow.
+5. Call `subflows/warm-keyboard.yaml` before the first `inputText` or `eraseText`
+   of the flow, after the tap on the field.

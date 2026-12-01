@@ -1,0 +1,212 @@
+appId: app.chipin.mobile
+name: Convert a group's balances, the alert with undo, the conversion row and detail
+tags: [currency]
+---
+- runFlow: ../subflows/boot.yaml
+
+# A group with balances in two currencies first: one expense in EUR in a USD group.
+- runFlow:
+    file: ../subflows/open-group.yaml
+    env:
+      NAME: "Maple Street"
+      VALUE: "You owe [$]780[.]31"
+- runFlow:
+    file: ../subflows/start-expense.yaml
+    env:
+      TITLE: "Lisbon print shop"
+- tapOn: "Currency: USD US Dollar"
+- extendedWaitUntil:
+    visible: "Search currencies"
+    timeout: 20000
+- tapOn: "EUR(, Euro)?"
+- tapOn: "Amount in EUR"
+- inputText: "40"
+- pressKey: Enter
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "More group actions"
+    timeout: 20000
+- waitForAnimationToEnd
+- runFlow:
+    file: ../subflows/expense.yaml
+    env:
+      NAME: "Lisbon print shop"
+      EFFECT: "You lent"
+      AMOUNT: "€16[.]00"
+
+# Converting the group's balances: preview, then confirm.
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "More group actions"
+- tapOn: "More group actions"
+- tapOn: "Balances & totals"
+- extendedWaitUntil:
+    visible: "Each expense creates a debt back to whoever paid it[.]"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "member-balance"
+      NAME: "You"
+      VALUE: "are owed €16[.]00"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Convert balances to one currency"
+- tapOn: "Convert balances to one currency"
+- extendedWaitUntil:
+    visible: "After converting"
+    timeout: 20000
+- assertVisible: "Convert to: USD US Dollar"
+- assertVisible: "Rates of Jan 15, 2026[.] Balances in other currencies become USD[.]"
+- assertVisible: "becomes"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "conversion-leg"
+      NAME: "You"
+      VALUE: "-[$]760[.]31"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "conversion-leg"
+      NAME: "Alex Chen"
+      VALUE: "[$]760[.]31"
+- tapOn: "Convert to USD"
+
+# The confirmation offers an undo, which puts the balances back.
+- extendedWaitUntil:
+    visible: "Balances are in USD"
+    timeout: 20000
+- assertVisible: "Every balance in this group now reads in USD[.]"
+- tapOn: "Undo"
+- extendedWaitUntil:
+    visible: "Convert balances to one currency"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "member-balance"
+      NAME: "You"
+      VALUE: "are owed €16[.]00"
+
+# Converting again and keeping it leaves one USD balance and a row in the list.
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Convert balances to one currency"
+- tapOn: "Convert balances to one currency"
+- extendedWaitUntil:
+    visible: "After converting"
+    timeout: 20000
+- tapOn: "Convert to USD"
+- extendedWaitUntil:
+    visible: "Balances are in USD"
+    timeout: 20000
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Each expense creates a debt back to whoever paid it[.]"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "member-balance"
+      NAME: "You"
+      VALUE: "owe [$]760[.]31"
+- assertNotVisible: "are owed €16[.]00"
+- assertNotVisible: "Convert balances to one currency"
+- runFlow: ../subflows/back.yaml
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "More group actions"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Converted to USD(, .*)?"
+- tapOn: "Converted to USD(, .*)?"
+
+# The conversion detail explains the legs and can be undone and restored.
+- extendedWaitUntil:
+    visible: "Undo conversion"
+    timeout: 20000
+- assertVisible: "Converted to USD"
+- assertVisible: "Maple Street"
+- assertVisible: "Rates of Jan 15, 2026"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "conversion-leg"
+      NAME: "You"
+      VALUE: "-[$]760[.]31"
+- runFlow:
+    file: ../subflows/line.yaml
+    env:
+      ROW: "conversion-leg"
+      NAME: "Alex Chen"
+      VALUE: "[$]760[.]31"
+- tapOn: "Undo conversion"
+- tapOn:
+    text: "Undo"
+    below: "Every balance goes back to the currencies it was in[.]"
+- extendedWaitUntil:
+    visible: "This conversion was undone[.]"
+    timeout: 20000
+- tapOn: "Restore"
+- extendedWaitUntil:
+    notVisible: "This conversion was undone[.]"
+    timeout: 20000
+- assertVisible: "Undo conversion"
+
+# The conversion also shows up in activity.
+- runFlow: ../subflows/back.yaml
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "More group actions"
+- runFlow: ../subflows/back.yaml
+- extendedWaitUntil:
+    visible: "New group"
+    timeout: 20000
+- tapOn: "([\\uE000-\\uF8FF], Activity(, .*)?|Activity, tab.*)"
+- extendedWaitUntil:
+    visible: ".*You converted Maple Street balances to USD.*"
+    timeout: 20000
+
+# The conversions filter keeps the conversion and drops the expenses.
+- tapOn: "([\\uE000-\\uF8FF], Home(, .*)?|Home, tab.*)"
+- tapOn: "Search expenses"
+- extendedWaitUntil:
+    visible: "All expenses"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "(Household supplies|Household supplies, .*)"
+- runFlow:
+    file: ../subflows/top.yaml
+    env:
+      TARGET: "Filters"
+- tapOn: "Filters"
+- extendedWaitUntil:
+    visible: "Kind: Everything"
+    timeout: 20000
+- tapOn: "Kind: Everything"
+- tapOn: "Conversions"
+- assertVisible: "Kind: Conversions"
+- tapOn: "Done"
+- extendedWaitUntil:
+    visible: "Remove Conversions filter"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Converted to USD"
+      VALUE: ".* · Maple Street"
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "expense-row"
+      NAME: "Household supplies"

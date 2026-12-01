@@ -21,12 +21,14 @@ export function ConversionLegs({
         <View key={leg.person.id}>
           {index > 0 ? <Divider /> : null}
           <View
+            collapsable={false}
             style={{
               alignItems: "center",
               flexDirection: "row",
               gap: 12,
               paddingVertical: 10,
             }}
+            testID="conversion-leg"
           >
             <Avatar
               id={leg.person.id}

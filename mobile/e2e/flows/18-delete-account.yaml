@@ -1,0 +1,94 @@
+appId: app.chipin.mobile
+name: Delete the account and sign in again
+tags: [account]
+---
+- runFlow: ../subflows/boot.yaml
+
+# A disposable person, so the ledger that is deleted has something in it.
+- tapOn: "([\\uE000-\\uF8FF], Friends(, .*)?|Friends, tab.*)"
+- extendedWaitUntil:
+    visible: "Add friend"
+    timeout: 45000
+- tapOn: "Add friend"
+- extendedWaitUntil:
+    visible: "Add a friend"
+    timeout: 20000
+- tapOn:
+    id: "Name"
+- runFlow: ../subflows/warm-keyboard.yaml
+- inputText: "Wren Diaz"
+- pressKey: Enter
+- tapOn: "Add friend"
+- extendedWaitUntil:
+    visible: "Friend added"
+    timeout: 20000
+- tapOn: "OK"
+- runFlow:
+    file: ../subflows/row.yaml
+    env:
+      ROW: "friend-row"
+      NAME: "Wren Diaz"
+      VALUE: "settled up"
+
+# Settings → Delete account states what stays and what goes.
+- tapOn: "([\\uE000-\\uF8FF], Settings(, .*)?|Settings, tab.*)"
+- runFlow:
+    file: ../subflows/down.yaml
+    env:
+      TARGET: "Delete account(, .*)?"
+- tapOn: "Delete account(, .*)?"
+- extendedWaitUntil:
+    visible: "This deletes your account for good[.]"
+    timeout: 20000
+- assertVisible: ".*You stay in shared groups as Deleted user.*"
+
+# Any other word does not delete anything.
+- scrollUntilVisible:
+    element:
+      id: "Type DELETE to confirm"
+    direction: DOWN
+- tapOn:
+    id: "Type DELETE to confirm"
+- inputText: "REMOVE"
+- pressKey: Enter
+- assertVisible: "The word has to match exactly, in capitals[.]"
+- tapOn:
+    text: "Delete account"
+    below: "The word has to match exactly, in capitals[.]"
+- assertVisible: "This deletes your account for good[.]"
+- assertNotVisible: "Your account was deleted[.]"
+- tapOn:
+    id: "Type DELETE to confirm"
+- eraseText: 20
+- inputText: "DELETE"
+- pressKey: Enter
+- tapOn:
+    text: "Delete account"
+    below: "The word has to match exactly, in capitals[.]"
+    optional: true
+
+# Deleting signs out everywhere and says so on the sign-in screen.
+- extendedWaitUntil:
+    visible: "Your account was deleted[.]"
+    timeout: 45000
+- assertVisible: "Sign in"
+- tapOn: "Continue"
+
+# The same server signs the stand-in in again, on an empty ledger.
+- extendedWaitUntil:
+    visible: "Add a group or an expense and ChipIn keeps track of who owes whom[.]"
+    timeout: 60000
+- tapOn: "([\\uE000-\\uF8FF], Friends(, .*)?|Friends, tab.*)"
+- extendedWaitUntil:
+    visible: "Add friend"
+    timeout: 20000
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "friend-row"
+      NAME: "Wren Diaz"
+- runFlow:
+    file: ../subflows/no-row.yaml
+    env:
+      ROW: "friend-row"
+      NAME: "Alex Chen"
