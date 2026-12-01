@@ -402,8 +402,9 @@ func TestAuthServiceImpl_CreateTestSession(t *testing.T) {
 	sessionTTL := 24 * time.Hour
 
 	signInRepository := NewSignInIdentityRepositoryMock(t)
+	userRepository := NewUserRepositoryMock(t)
 	sessionRepository := NewSessionRepositoryMock(t)
-	createdUser := domainuser.User{ID: uuid.MustParse("0195df03-b401-7000-8000-000000000003"), HasIdentity: true, Email: "e2e@example.com", Name: "E2E User", DefaultCurrency: "USD", CreatedAt: now, UpdatedAt: now}
+	createdUser := domainuser.User{ID: uuid.MustParse("0195df03-b401-7000-8000-000000000003"), HasIdentity: true, Email: "e2e@example.com", Name: "E2E User", DefaultCurrency: "USD", CreatedAt: now, UpdatedAt: now, OnboardedAt: now}
 	signInRepository.EXPECT().ResolveSignIn(mock.Anything, mock.MatchedBy(func(input domainidentity.ResolveInput) bool {
 		return input.Identity.Provider == domainidentity.ProviderGoogle &&
 			input.Identity.Subject == "test:e2e@example.com" &&
@@ -413,6 +414,7 @@ func TestAuthServiceImpl_CreateTestSession(t *testing.T) {
 			input.NewUser.ID != uuid.Nil &&
 			input.NewUser.Name == "E2E User" &&
 			input.NewUser.DefaultCurrency == "USD" &&
+			input.NewUser.OnboardedAt.Equal(now) &&
 			input.NewUser.CreatedAt.Equal(now) &&
 			input.NewUser.UpdatedAt.Equal(now)
 	})).Return(domainidentity.Resolved{User: createdUser}, nil)
@@ -421,6 +423,7 @@ func TestAuthServiceImpl_CreateTestSession(t *testing.T) {
 	})
 
 	service := &AuthServiceImpl{
+		userRepository:    userRepository,
 		signInRepository:  signInRepository,
 		sessionRepository: sessionRepository,
 		sessionTTL:        sessionTTL,
@@ -431,6 +434,91 @@ func TestAuthServiceImpl_CreateTestSession(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, out.SessionToken)
 	require.Empty(t, cmp.Diff(CreateTestSessionOutput{User: createdUser, Session: out.Session, SessionToken: out.SessionToken}, out))
+}
+
+func TestAuthServiceImpl_CreateTestSessionAsksForANewPerson(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	now := time.Date(2026, 3, 28, 23, 0, 0, 0, time.UTC)
+
+	signInRepository := NewSignInIdentityRepositoryMock(t)
+	userRepository := NewUserRepositoryMock(t)
+	sessionRepository := NewSessionRepositoryMock(t)
+	createdUser := domainuser.User{ID: uuid.MustParse("0195df03-b401-7000-8000-000000000004"), HasIdentity: true, Email: "new@example.com", Name: "New Person", DefaultCurrency: "USD", CreatedAt: now, UpdatedAt: now}
+	signInRepository.EXPECT().ResolveSignIn(mock.Anything, mock.MatchedBy(func(input domainidentity.ResolveInput) bool {
+		return input.NewUser.OnboardedAt.IsZero()
+	})).Return(domainidentity.Resolved{User: createdUser}, nil)
+	sessionRepository.EXPECT().CreateSession(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, input domainsession.Session) (domainsession.Session, error) {
+		return input, nil
+	})
+
+	service := &AuthServiceImpl{
+		userRepository:    userRepository,
+		signInRepository:  signInRepository,
+		sessionRepository: sessionRepository,
+		sessionTTL:        24 * time.Hour,
+		now:               func() time.Time { return now },
+	}
+
+	out, err := service.CreateTestSession(ctx, CreateTestSessionInput{Email: "new@example.com", Name: "New Person", NeedsOnboarding: true})
+	require.NoError(t, err)
+	require.Empty(t, cmp.Diff(CreateTestSessionOutput{User: createdUser, Session: out.Session, SessionToken: out.SessionToken}, out))
+}
+
+func TestAuthServiceImpl_CreateTestSessionKeepsAnExistingPersonsOnboardingState(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	now := time.Date(2026, 3, 28, 23, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name            string
+		person          domainuser.User
+		needsOnboarding bool
+		want            bool
+	}{
+		{
+			name:            "a complete person stays complete",
+			person:          domainuser.User{ID: uuid.MustParse("0195df03-b401-7000-8000-000000000006"), HasIdentity: true, Email: "done@example.com", Name: "Done Person", DefaultCurrency: "USD", OnboardedAt: now},
+			needsOnboarding: true,
+			want:            false,
+		},
+		{
+			name:            "an unfinished person stays unfinished",
+			person:          domainuser.User{ID: uuid.MustParse("0195df03-b401-7000-8000-000000000007"), HasIdentity: true, Email: "fresh@example.com", Name: "Fresh Person", DefaultCurrency: "USD"},
+			needsOnboarding: false,
+			want:            true,
+		},
+	}
+
+	for _, testCase := range tests {
+		t.Run(testCase.name, func(t *testing.T) {
+			t.Parallel()
+
+			signInRepository := NewSignInIdentityRepositoryMock(t)
+			sessionRepository := NewSessionRepositoryMock(t)
+			// The strict user repository has no expectation: an existing person
+			// is never written to.
+			signInRepository.EXPECT().ResolveSignIn(mock.Anything, mock.Anything).Return(domainidentity.Resolved{User: testCase.person}, nil)
+			sessionRepository.EXPECT().CreateSession(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, input domainsession.Session) (domainsession.Session, error) {
+				return input, nil
+			})
+
+			service := &AuthServiceImpl{
+				userRepository:    NewUserRepositoryMock(t),
+				signInRepository:  signInRepository,
+				sessionRepository: sessionRepository,
+				sessionTTL:        24 * time.Hour,
+				now:               func() time.Time { return now },
+			}
+
+			out, err := service.CreateTestSession(ctx, CreateTestSessionInput{Email: testCase.person.Email, Name: "Test Person", NeedsOnboarding: testCase.needsOnboarding})
+			require.NoError(t, err)
+			require.Equal(t, testCase.person.ID, out.User.ID)
+			require.Equal(t, testCase.want, out.User.NeedsOnboarding())
+		})
+	}
 }
 
 func TestAuthServiceImpl_Logout(t *testing.T) {

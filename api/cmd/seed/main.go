@@ -39,6 +39,7 @@ import (
 
 func main() {
 	reset := flag.Bool("reset", false, "delete the dev user's groups, direct expenses and placeholders and restore their name and default currency before seeding")
+	needsOnboarding := flag.Bool("needs-onboarding", false, "leave the dev user unfinished")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -57,12 +58,12 @@ func main() {
 	}
 	defer pool.Close()
 
-	if err := run(ctx, pool, cfg, *reset); err != nil {
+	if err := run(ctx, pool, cfg, *reset, *needsOnboarding); err != nil {
 		log.Fatalf("seed local development data: %v", err)
 	}
 }
 
-func run(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, reset bool) error {
+func run(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, reset bool, needsOnboarding bool) error {
 	queries := sqlc.New(pool)
 	transactor := repositorydb.NewPgxTransactor(pool)
 	activities := activityrepo.NewActivityRepository(queries, transactor)
@@ -72,6 +73,21 @@ func run(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, reset bool)
 	dev, err := authservice.EnsureLocalBypassUser(ctx, signInRepository)
 	if err != nil {
 		return fmt.Errorf("resolve local bypass user: %w", err)
+	}
+
+	if needsOnboarding {
+		if !dev.NeedsOnboarding() {
+			if resetErr := resetOnboarding(ctx, pool, dev.ID); resetErr != nil {
+				return resetErr
+			}
+			dev.OnboardedAt = time.Time{}
+		}
+	} else if dev.NeedsOnboarding() {
+		completed, completeErr := userRepository.CompleteOnboarding(ctx, domainuser.User{ID: dev.ID, OnboardedAt: time.Now().UTC()})
+		if completeErr != nil {
+			return fmt.Errorf("complete the dev person's onboarding: %w", completeErr)
+		}
+		dev = completed
 	}
 
 	if reset {
@@ -111,6 +127,20 @@ func run(ctx context.Context, pool *pgxpool.Pool, cfg config.Config, reset bool)
 		"seeded %d groups, %d expenses, %d payments and %d comments for %s",
 		report.Groups, report.Expenses, report.Payments, report.Comments, dev.Email,
 	)
+
+	return nil
+}
+
+// resetOnboarding leaves the dev person unfinished.
+func resetOnboarding(ctx context.Context, pool *pgxpool.Pool, devID uuid.UUID) error {
+	if _, err := pool.Exec(ctx, `
+		UPDATE users
+		SET onboarded_at = NULL
+		WHERE id = $1
+		  AND deleted_at IS NULL
+	`, devID); err != nil {
+		return fmt.Errorf("reset onboarding: %w", err)
+	}
 
 	return nil
 }

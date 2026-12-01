@@ -28,6 +28,8 @@ type User struct {
 	CreatedByUserID uuid.UUID
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	// OnboardedAt is when the person finished the first-run flow.
+	OnboardedAt time.Time
 	// DeletedAt is set when the person deleted their account. The row stays so
 	// shared records still add up, and the person reads as a deleted person.
 	DeletedAt time.Time
@@ -45,6 +47,11 @@ func (u User) IsPlaceholder() bool {
 // so the person still appears in the records that name them.
 func (u User) IsDeleted() bool {
 	return !u.DeletedAt.IsZero()
+}
+
+// NeedsOnboarding reports whether the person has not finished the first-run flow.
+func (u User) NeedsOnboarding() bool {
+	return !u.IsDeleted() && u.OnboardedAt.IsZero()
 }
 
 func (u User) NormalizedEmail() string {

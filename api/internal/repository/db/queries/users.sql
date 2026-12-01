@@ -7,7 +7,8 @@ INSERT INTO users (
     default_currency,
     created_by_user_id,
     created_at,
-    updated_at
+    updated_at,
+    onboarded_at
 ) VALUES (
     $1,
     $2,
@@ -16,14 +17,16 @@ INSERT INTO users (
     $5,
     $6,
     $7,
-    $8
+    $8,
+    $9
 )
 RETURNING id, email, name, avatar_url, default_currency, created_by_user_id,
-          created_at, updated_at, deleted_at;
+          created_at, updated_at, onboarded_at, deleted_at;
 
 -- name: GetUserByID :one
 SELECT u.id, u.email, u.name, u.avatar_url, u.default_currency,
-       u.created_by_user_id, u.created_at, u.updated_at, u.deleted_at,
+       u.created_by_user_id, u.created_at, u.updated_at, u.onboarded_at,
+       u.deleted_at,
        EXISTS (
            SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id
        ) AS has_identity
@@ -32,7 +35,8 @@ WHERE u.id = $1;
 
 -- name: GetUserByEmail :one
 SELECT u.id, u.email, u.name, u.avatar_url, u.default_currency,
-       u.created_by_user_id, u.created_at, u.updated_at, u.deleted_at,
+       u.created_by_user_id, u.created_at, u.updated_at, u.onboarded_at,
+       u.deleted_at,
        EXISTS (
            SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id
        ) AS has_identity
@@ -50,7 +54,20 @@ SET name = COALESCE(sqlc.narg('name'), u.name),
 WHERE u.id = $1
   AND u.deleted_at IS NULL
 RETURNING u.id, u.email, u.name, u.avatar_url, u.default_currency,
-          u.created_by_user_id, u.created_at, u.updated_at, u.deleted_at,
+          u.created_by_user_id, u.created_at, u.updated_at, u.onboarded_at,
+          u.deleted_at,
+          EXISTS (
+              SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id
+          ) AS has_identity;
+
+-- name: CompleteOnboarding :one
+UPDATE users u
+SET onboarded_at = COALESCE(u.onboarded_at, $2)
+WHERE u.id = $1
+  AND u.deleted_at IS NULL
+RETURNING u.id, u.email, u.name, u.avatar_url, u.default_currency,
+          u.created_by_user_id, u.created_at, u.updated_at, u.onboarded_at,
+          u.deleted_at,
           EXISTS (
               SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id
           ) AS has_identity;

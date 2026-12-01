@@ -36,6 +36,7 @@ func EnsureLocalBypassUser(ctx context.Context, signInRepository LocalBypassUser
 			ID:              newID(),
 			Name:            LocalBypassName,
 			DefaultCurrency: domainuser.DefaultCurrency,
+			OnboardedAt:     now,
 			CreatedAt:       now,
 			UpdatedAt:       now,
 		},

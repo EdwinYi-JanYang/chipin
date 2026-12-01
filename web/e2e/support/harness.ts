@@ -2,13 +2,14 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 
 import type { Browser, BrowserContext, Page } from "@playwright/test"
-import { createCookieSessionStorage } from "react-router"
+import { createCookie, createCookieSessionStorage } from "react-router"
 
 import { e2eEnv, harnessCommand } from "./env"
 
 const run = promisify(execFile)
 
 const SESSION_COOKIE = "chipin_session"
+const WELCOME_SKIPPED_COOKIE = "chipin_welcome_skipped"
 
 const sessionStorage = createCookieSessionStorage({
   cookie: {
@@ -168,9 +169,18 @@ export const apiJsonAs = async <T>(
   return (await response.json()) as T
 }
 
-export const createTestUser = async (email: string, name: string) => {
+// needsOnboarding asks for a person who has not finished the flow.
+export const createTestUser = async (
+  email: string,
+  name: string,
+  options: { needsOnboarding?: boolean } = {}
+) => {
   const session = await apiJson<ApiTestSession>("/test/auth/session", {
-    ...jsonInit({ email, name }),
+    ...jsonInit({
+      email,
+      name,
+      needs_onboarding: options.needsOnboarding ?? false,
+    }),
     headers: {
       "Content-Type": "application/json",
       "X-Test-Auth-Secret": e2eEnv.authSecret,
@@ -178,6 +188,38 @@ export const createTestUser = async (email: string, name: string) => {
   })
   return session
 }
+
+// welcomeSkippedCookie is what the app sets when a completion was unreachable.
+const welcomeSkippedCookie = createCookie(WELCOME_SKIPPED_COOKIE, {
+  httpOnly: true,
+  path: "/",
+  sameSite: "lax",
+  secrets: [e2eEnv.sessionSecret],
+  secure: false,
+})
+
+export const welcomeSkippedValue = async (personId: string) => {
+  const header = await welcomeSkippedCookie.serialize(personId)
+  return header.slice(`${WELCOME_SKIPPED_COOKIE}=`.length).split(";")[0] ?? ""
+}
+
+export const setWelcomeSkipped = async (
+  context: BrowserContext,
+  personId: string
+) => {
+  await context.addCookies([
+    {
+      name: WELCOME_SKIPPED_COOKIE,
+      url: e2eEnv.webUrl,
+      value: await welcomeSkippedValue(personId),
+    },
+  ])
+}
+
+export const hasWelcomeSkipped = async (context: BrowserContext) =>
+  (await context.cookies()).some(
+    (cookie) => cookie.name === WELCOME_SKIPPED_COOKIE
+  )
 
 export const sessionCookie = async (sessionToken: string) => {
   const session = await sessionStorage.getSession()
@@ -189,9 +231,10 @@ export const sessionCookie = async (sessionToken: string) => {
 export const signInAs = async (
   browser: Browser,
   email: string,
-  name: string
+  name: string,
+  options: { needsOnboarding?: boolean } = {}
 ): Promise<E2EUser> => {
-  const session = await createTestUser(email, name)
+  const session = await createTestUser(email, name, options)
   const context = await browser.newContext({
     baseURL: e2eEnv.webUrl,
     locale: "en-US",

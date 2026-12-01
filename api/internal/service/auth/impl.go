@@ -136,12 +136,20 @@ func (s *AuthServiceImpl) CreateTestSession(ctx context.Context, input CreateTes
 	}
 
 	now := s.now()
+
+	// NewUser applies only when the sign-in creates a person.
+	var onboardedAt time.Time
+	if !input.NeedsOnboarding {
+		onboardedAt = now
+	}
+
 	resolved, err := s.signInRepository.ResolveSignIn(ctx, domainidentity.ResolveInput{
 		Identity: identity,
 		NewUser: domainuser.User{
 			ID:              newID(),
 			Name:            name,
 			DefaultCurrency: domainuser.DefaultCurrency,
+			OnboardedAt:     onboardedAt,
 			CreatedAt:       now,
 			UpdatedAt:       now,
 		},
@@ -275,6 +283,16 @@ func (s *AuthServiceImpl) UpdateMe(ctx context.Context, input UpdateMeInput) (Up
 	}
 
 	return UpdateMeOutput{User: updatedUser}, nil
+}
+
+// CompleteOnboarding finishes the first-run flow; the first timestamp wins.
+func (s *AuthServiceImpl) CompleteOnboarding(ctx context.Context, input CompleteOnboardingInput) (CompleteOnboardingOutput, error) {
+	completed, err := s.userRepository.CompleteOnboarding(ctx, domainuser.User{ID: input.UserID, OnboardedAt: s.now()})
+	if err != nil {
+		return CompleteOnboardingOutput{}, fmt.Errorf("complete onboarding: %w", err)
+	}
+
+	return CompleteOnboardingOutput{User: completed}, nil
 }
 
 func (s *AuthServiceImpl) authenticateSessionToken(ctx context.Context, tokenValue string) (AuthenticateOutput, error) {

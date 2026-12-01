@@ -7,6 +7,8 @@ export type Me = {
   avatar_url: string
   is_placeholder: boolean
   default_currency: string
+  // needs_onboarding is absent on a server older than the first-run release.
+  needs_onboarding?: boolean
 }
 
 export type ApiKey = {

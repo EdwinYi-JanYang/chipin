@@ -47,6 +47,15 @@ func nullableBool(value bool) pgtype.Bool {
 	return pgtype.Bool{Bool: value, Valid: true}
 }
 
+// nullableTimestamptz stores the zero time as SQL NULL.
+func nullableTimestamptz(value time.Time) pgtype.Timestamptz {
+	if value.IsZero() {
+		return pgtype.Timestamptz{}
+	}
+
+	return pgtype.Timestamptz{Time: value, Valid: true}
+}
+
 func pgtypeTimestamptz(value time.Time) pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: value, Valid: true}
 }
@@ -69,6 +78,7 @@ func toDomainUser(
 	createdByUserID pgtype.UUID,
 	createdAt pgtype.Timestamptz,
 	updatedAt pgtype.Timestamptz,
+	onboardedAt pgtype.Timestamptz,
 	deletedAt pgtype.Timestamptz,
 ) domainuser.User {
 	return domainuser.User{
@@ -81,6 +91,7 @@ func toDomainUser(
 		CreatedByUserID: uuidFromPgtype(createdByUserID),
 		CreatedAt:       timeFromPgtype(createdAt),
 		UpdatedAt:       timeFromPgtype(updatedAt),
+		OnboardedAt:     timeFromPgtype(onboardedAt),
 		DeletedAt:       timeFromPgtype(deletedAt),
 	}
 }

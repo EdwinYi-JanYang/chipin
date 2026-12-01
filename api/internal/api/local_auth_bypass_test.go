@@ -117,10 +117,13 @@ func TestNewWithLocalAuthBypass(t *testing.T) {
 	userID := uuid.MustParse("0195df03-b401-7000-8000-00000000b001")
 	bypassUser := domainuser.User{
 		ID:              userID,
-		HasIdentity: true,
+		HasIdentity:     true,
 		Email:           authservice.LocalBypassEmail,
 		Name:            authservice.LocalBypassName,
 		DefaultCurrency: domainuser.DefaultCurrency,
+		// The local person is created complete, so the bypass never shows the
+		// first-run flow.
+		OnboardedAt: time.Now().UTC(),
 	}
 	bypassSession := authservice.LocalBypassSession{
 		User:    bypassUser,
@@ -149,6 +152,7 @@ func TestNewWithLocalAuthBypass(t *testing.T) {
 				"is_placeholder":   false,
 				"is_deleted":       false,
 				"default_currency": domainuser.DefaultCurrency,
+				"needs_onboarding": false,
 			},
 		},
 		{

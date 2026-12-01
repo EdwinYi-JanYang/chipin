@@ -11,6 +11,57 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const completeOnboarding = `-- name: CompleteOnboarding :one
+UPDATE users u
+SET onboarded_at = COALESCE(u.onboarded_at, $2)
+WHERE u.id = $1
+  AND u.deleted_at IS NULL
+RETURNING u.id, u.email, u.name, u.avatar_url, u.default_currency,
+          u.created_by_user_id, u.created_at, u.updated_at, u.onboarded_at,
+          u.deleted_at,
+          EXISTS (
+              SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id
+          ) AS has_identity
+`
+
+type CompleteOnboardingParams struct {
+	ID          pgtype.UUID        `json:"id"`
+	OnboardedAt pgtype.Timestamptz `json:"onboarded_at"`
+}
+
+type CompleteOnboardingRow struct {
+	ID              pgtype.UUID        `json:"id"`
+	Email           pgtype.Text        `json:"email"`
+	Name            string             `json:"name"`
+	AvatarUrl       string             `json:"avatar_url"`
+	DefaultCurrency string             `json:"default_currency"`
+	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	OnboardedAt     pgtype.Timestamptz `json:"onboarded_at"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+	HasIdentity     bool               `json:"has_identity"`
+}
+
+func (q *Queries) CompleteOnboarding(ctx context.Context, arg CompleteOnboardingParams) (CompleteOnboardingRow, error) {
+	row := q.db.QueryRow(ctx, completeOnboarding, arg.ID, arg.OnboardedAt)
+	var i CompleteOnboardingRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Name,
+		&i.AvatarUrl,
+		&i.DefaultCurrency,
+		&i.CreatedByUserID,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.OnboardedAt,
+		&i.DeletedAt,
+		&i.HasIdentity,
+	)
+	return i, err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (
     id,
@@ -20,7 +71,8 @@ INSERT INTO users (
     default_currency,
     created_by_user_id,
     created_at,
-    updated_at
+    updated_at,
+    onboarded_at
 ) VALUES (
     $1,
     $2,
@@ -29,10 +81,11 @@ INSERT INTO users (
     $5,
     $6,
     $7,
-    $8
+    $8,
+    $9
 )
 RETURNING id, email, name, avatar_url, default_currency, created_by_user_id,
-          created_at, updated_at, deleted_at
+          created_at, updated_at, onboarded_at, deleted_at
 `
 
 type CreateUserParams struct {
@@ -44,9 +97,23 @@ type CreateUserParams struct {
 	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	OnboardedAt     pgtype.Timestamptz `json:"onboarded_at"`
 }
 
-func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
+type CreateUserRow struct {
+	ID              pgtype.UUID        `json:"id"`
+	Email           pgtype.Text        `json:"email"`
+	Name            string             `json:"name"`
+	AvatarUrl       string             `json:"avatar_url"`
+	DefaultCurrency string             `json:"default_currency"`
+	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	OnboardedAt     pgtype.Timestamptz `json:"onboarded_at"`
+	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
+}
+
+func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateUserRow, error) {
 	row := q.db.QueryRow(ctx, createUser,
 		arg.ID,
 		arg.Email,
@@ -56,8 +123,9 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		arg.CreatedByUserID,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+		arg.OnboardedAt,
 	)
-	var i User
+	var i CreateUserRow
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
@@ -67,6 +135,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OnboardedAt,
 		&i.DeletedAt,
 	)
 	return i, err
@@ -74,7 +143,8 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT u.id, u.email, u.name, u.avatar_url, u.default_currency,
-       u.created_by_user_id, u.created_at, u.updated_at, u.deleted_at,
+       u.created_by_user_id, u.created_at, u.updated_at, u.onboarded_at,
+       u.deleted_at,
        EXISTS (
            SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id
        ) AS has_identity
@@ -91,6 +161,7 @@ type GetUserByEmailRow struct {
 	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	OnboardedAt     pgtype.Timestamptz `json:"onboarded_at"`
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
 	HasIdentity     bool               `json:"has_identity"`
 }
@@ -107,6 +178,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUse
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OnboardedAt,
 		&i.DeletedAt,
 		&i.HasIdentity,
 	)
@@ -115,7 +187,8 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email pgtype.Text) (GetUse
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT u.id, u.email, u.name, u.avatar_url, u.default_currency,
-       u.created_by_user_id, u.created_at, u.updated_at, u.deleted_at,
+       u.created_by_user_id, u.created_at, u.updated_at, u.onboarded_at,
+       u.deleted_at,
        EXISTS (
            SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id
        ) AS has_identity
@@ -132,6 +205,7 @@ type GetUserByIDRow struct {
 	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	OnboardedAt     pgtype.Timestamptz `json:"onboarded_at"`
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
 	HasIdentity     bool               `json:"has_identity"`
 }
@@ -148,6 +222,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (GetUserByIDR
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OnboardedAt,
 		&i.DeletedAt,
 		&i.HasIdentity,
 	)
@@ -162,7 +237,8 @@ SET name = COALESCE($3, u.name),
 WHERE u.id = $1
   AND u.deleted_at IS NULL
 RETURNING u.id, u.email, u.name, u.avatar_url, u.default_currency,
-          u.created_by_user_id, u.created_at, u.updated_at, u.deleted_at,
+          u.created_by_user_id, u.created_at, u.updated_at, u.onboarded_at,
+          u.deleted_at,
           EXISTS (
               SELECT 1 FROM sign_in_identities si WHERE si.user_id = u.id
           ) AS has_identity
@@ -184,6 +260,7 @@ type UpdateUserProfileRow struct {
 	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
+	OnboardedAt     pgtype.Timestamptz `json:"onboarded_at"`
 	DeletedAt       pgtype.Timestamptz `json:"deleted_at"`
 	HasIdentity     bool               `json:"has_identity"`
 }
@@ -208,6 +285,7 @@ func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfilePa
 		&i.CreatedByUserID,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.OnboardedAt,
 		&i.DeletedAt,
 		&i.HasIdentity,
 	)

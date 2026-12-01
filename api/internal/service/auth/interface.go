@@ -15,6 +15,7 @@ type UserRepository interface {
 	GetUserByID(ctx context.Context, input domainuser.User) (domainuser.User, error)
 	GetUserByEmail(ctx context.Context, input domainuser.User) (domainuser.User, error)
 	UpdateUser(ctx context.Context, input domainuser.User) (domainuser.User, error)
+	CompleteOnboarding(ctx context.Context, input domainuser.User) (domainuser.User, error)
 }
 
 type InviteRepository interface {
@@ -105,6 +106,8 @@ type LoginWithAppleInput struct {
 type CreateTestSessionInput struct {
 	Email string
 	Name  string
+	// NeedsOnboarding asks for a person who has not finished the flow.
+	NeedsOnboarding bool
 }
 
 type CreateTestSessionOutput struct {
@@ -181,5 +184,14 @@ type UpdateMeInput struct {
 }
 
 type UpdateMeOutput struct {
+	User domainuser.User
+}
+
+// CompleteOnboardingInput names the person who finished the flow.
+type CompleteOnboardingInput struct {
+	UserID uuid.UUID
+}
+
+type CompleteOnboardingOutput struct {
 	User domainuser.User
 }
