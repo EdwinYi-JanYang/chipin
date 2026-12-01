@@ -144,6 +144,21 @@ func run(ctx context.Context, cfg config.Config) error {
 		domainuser.SignupPolicy{Mode: cfg.SignupMode, AllowedEmails: cfg.SignupAllowedEmails},
 		cfg.SessionTTL,
 	)
+	reviewSignIn := authservice.NewReviewSignInService(
+		authservice.ReviewAccount{
+			Email:        cfg.ReviewAccountEmail,
+			PasswordHash: cfg.ReviewAccountPasswordHash,
+		},
+		ratelimitgateway.NewFailureCounter(redisClient),
+		userRepository,
+		signInRepository,
+		sessionRepository,
+		cfg.SessionTTL,
+	)
+	if cfg.ReviewAccountConfigured() {
+		slog.Info("app review sign-in enabled")
+	}
+
 	var localSession api.LocalSessionCreator
 	if cfg.LocalAuthBypass {
 		localBypassSvc := authservice.NewLocalBypassService(signInRepository, sessionRepository, cfg.SessionTTL)
@@ -186,24 +201,25 @@ func run(ctx context.Context, cfg config.Config) error {
 	go accountService.Run(workerCtx)
 
 	handler := api.New(cfg, api.Dependencies{
-		AuthService:      authSvc,
-		AccountService:   accountService,
-		AgentAuthService: agentAuthSvc,
-		PeopleService:    peopleService,
-		FriendsService:   peopleService,
-		GroupService:     groupService,
-		InviteService:    groupService,
-		ActivityService:  activityService,
-		ReminderService:  peopleService,
-		BalanceService:   balanceService,
-		FXService:        fxGateway,
-		InsightsService:  insightsService,
-		ExpenseService:   expenseService,
-		PaymentService:    expenseService,
-		ConversionService: conversionService,
-		RecurringService:  recurringService,
-		CSVService:       exchangeService,
-		LocalSession:     localSession,
+		AuthService:         authSvc,
+		AccountService:      accountService,
+		AgentAuthService:    agentAuthSvc,
+		PeopleService:       peopleService,
+		FriendsService:      peopleService,
+		GroupService:        groupService,
+		InviteService:       groupService,
+		ActivityService:     activityService,
+		ReminderService:     peopleService,
+		BalanceService:      balanceService,
+		FXService:           fxGateway,
+		InsightsService:     insightsService,
+		ExpenseService:      expenseService,
+		PaymentService:      expenseService,
+		ConversionService:   conversionService,
+		RecurringService:    recurringService,
+		CSVService:          exchangeService,
+		ReviewSignInService: reviewSignIn,
+		LocalSession:        localSession,
 	})
 	slog.Info("api listening", "addr", cfg.AppAddr)
 	return http.ListenAndServe(cfg.AppAddr, handler)

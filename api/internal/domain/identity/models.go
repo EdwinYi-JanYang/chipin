@@ -17,7 +17,12 @@ type Provider string
 const (
 	ProviderGoogle Provider = "google"
 	ProviderApple  Provider = "apple"
+	// ProviderReview is the App Review password sign-in.
+	ProviderReview Provider = "review"
 )
+
+// ReviewSubject is the fixed subject of the one App Review identity.
+const ReviewSubject = "app-review"
 
 // Identity is one way a person signs in: the provider's own subject for the
 // account, the address that provider last proved, and whatever refresh token the
@@ -61,7 +66,7 @@ func (i Identity) IsValid() bool {
 	provider := i.NormalizedProvider()
 
 	return i.NormalizedSubject() != "" &&
-		(provider == ProviderGoogle || provider == ProviderApple)
+		(provider == ProviderGoogle || provider == ProviderApple || provider == ProviderReview)
 }
 
 // ClaimableEmail is the address this identity may claim a placeholder by:
@@ -72,7 +77,13 @@ func (i Identity) ClaimableEmail() string {
 	if email == "" || !i.EmailVerified {
 		return ""
 	}
-	if i.NormalizedProvider() == ProviderApple && !i.EmailAuthoritative {
+	switch i.NormalizedProvider() {
+	case ProviderApple:
+		if !i.EmailAuthoritative {
+			return ""
+		}
+	case ProviderReview:
+		// A review identity never claims a person by address.
 		return ""
 	}
 

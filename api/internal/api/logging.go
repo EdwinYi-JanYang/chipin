@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"time"
@@ -23,6 +24,21 @@ const (
 )
 
 var logTokenPathPattern = regexp.MustCompile(`(^|/)(clm_|cla_|cik_|reg_)[A-Za-z0-9._-]+`)
+
+// requestBodyOmittedPaths hold a credential the log must never see, not even
+// redacted key by key.
+var requestBodyOmittedPaths = map[string]struct{}{
+	"/v1/auth/review/session": {},
+}
+
+func omitsLoggedRequestBody(requestPath string) bool {
+	_, ok := requestBodyOmittedPaths[normalizeLogPath(requestPath)]
+	return ok
+}
+
+func normalizeLogPath(requestPath string) string {
+	return strings.ToLower(path.Clean("/" + requestPath))
+}
 
 // redactLogPath masks credentials that travel in the path rather than in a body
 // or query, such as the claim attempt token in
@@ -39,7 +55,11 @@ func requestLoggingMiddleware(next http.Handler) http.Handler {
 		}
 
 		start := time.Now()
-		requestBody, requestBodyTruncated := captureRequestBody(r)
+		var requestBody []byte
+		requestBodyTruncated := false
+		if !omitsLoggedRequestBody(r.URL.Path) {
+			requestBody, requestBodyTruncated = captureRequestBody(r)
+		}
 		recorder := &responseRecorder{ResponseWriter: w}
 		next.ServeHTTP(recorder, r)
 

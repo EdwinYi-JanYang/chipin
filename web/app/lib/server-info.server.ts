@@ -1,7 +1,7 @@
 import { env } from "~/lib/env.server"
 
 // AuthProvider is a sign-in method this server offers, from GET /v1/server.
-export type AuthProvider = "apple" | "google"
+export type AuthProvider = "apple" | "google" | "review"
 
 export type ServerInfo = {
   authProviders: AuthProvider[]
@@ -18,7 +18,7 @@ const FALLBACK_SERVER_INFO: ServerInfo = {
 }
 
 const authProvider = (value: string): AuthProvider | null => {
-  if (value === "google" || value === "apple") {
+  if (value === "google" || value === "apple" || value === "review") {
     return value
   }
 

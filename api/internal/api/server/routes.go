@@ -21,6 +21,7 @@ const APIVersion = 1
 const (
 	authProviderApple  = "apple"
 	authProviderGoogle = "google"
+	authProviderReview = "review"
 )
 
 const cacheControl = "public, max-age=300"
@@ -70,10 +71,14 @@ func (h Handler) info(context.Context, *struct{}) (*ServerInfoOutput, error) {
 // only when the server has the APPLE_* credentials, so a client hides the Apple
 // button on every server that never set them.
 func AuthProviders(cfg config.Config) []string {
-	providers := make([]string, 0, 2)
+	providers := make([]string, 0, 3)
 	providers = append(providers, authProviderGoogle)
 	if cfg.AppleSignInConfigured() {
 		providers = append(providers, authProviderApple)
+	}
+	// App Review is last: it is a way in for one reviewer.
+	if cfg.ReviewAccountConfigured() {
+		providers = append(providers, authProviderReview)
 	}
 
 	return providers
