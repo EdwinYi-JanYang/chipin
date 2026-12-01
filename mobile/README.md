@@ -75,6 +75,23 @@ deliberate exceptions:
   code ("sending 'slot' risks causing data races"), so `patches/` carries Expo's own
   fix for it; Expo Go is not used, so the suite exercises the same bundle users get.
 
+## Store listing
+
+What App Store Connect and Google Play take is in [`store/`](store/README.md): the store text with
+the count of every limited field, the age rating, content rights and export compliance facts, the
+five Play screenshots, and the steps for the iPhone screenshots, which need a person with one phone.
+The data answers are [`../docs/store-privacy.md`](../docs/store-privacy.md).
+
+- `pnpm --filter mobile assets:render` redraws every icon, splash and store image from the SVG
+  sources in `assets/src` and `store/src`.
+- `pnpm --filter mobile store:compose` sets each raw picture in `store/raw` under its caption.
+- `pnpm --filter mobile store:check` proves the sizes, the alpha channels, the Play icon's colour
+  type, the adaptive icons' safe circle and the counts in the store text; CI runs it on every pull
+  request, and then renders the images again and fails if the sources and the committed PNGs differ.
+
+The app is iPhone only in version 1 (`supportsTablet: false`, [`app.config.ts`](app.config.ts)):
+nobody has checked the layouts on an iPad, and Apple lets an app add iPad later but never remove it.
+
 ## Requirements
 
 - Node 22 and pnpm 10
@@ -271,6 +288,8 @@ server address.
 | `pnpm --filter mobile android` | Start and open on an Android device or emulator |
 | `pnpm --filter mobile ios` | Start and open on an iOS simulator (macOS only) |
 | `pnpm --filter mobile api:generate` | Regenerate the Orval client from the OpenAPI file |
+| `pnpm --filter mobile assets:render` | Redraw the icons, splash screens and store images from their SVGs |
+| `pnpm --filter mobile store:check` | Check the image sizes and alpha channels, the Android safe circle and the store text counts |
 | `pnpm --filter mobile typecheck` | `tsc --noEmit` |
 | `pnpm --filter mobile lint` | Typecheck and Biome |
 | `pnpm --filter mobile test` | Vitest for the server check, the address rules, money parsing and the rest of `src/lib` |

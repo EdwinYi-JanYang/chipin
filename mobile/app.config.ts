@@ -59,6 +59,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     icon: "./assets/icon.png",
     ios: {
       bundleIdentifier: "app.chipin.mobile",
+      icon: {
+        light: "./assets/icon.png",
+        dark: "./assets/icon-dark.png",
+        tinted: "./assets/icon-tinted.png",
+      },
       infoPlist: {
         // A release build only opens TLS connections, plus plain http to the
         // local network for a server on this device. Expo Go brings its own
@@ -72,15 +77,16 @@ export default ({ config }: ConfigContext): ExpoConfig => {
               NSAllowsArbitraryLoads: true,
             },
       },
+      supportsTablet: false,
       // Sign in with Apple needs the entitlement the plugin adds, and the flag
       // that tells iOS the app offers it.
-      supportsTablet: true,
       usesAppleSignIn: true,
     },
     android: {
       adaptiveIcon: {
-        backgroundColor: "#F7F2E8",
-        foregroundImage: "./assets/splash-icon.png",
+        backgroundColor: "#2F5D4B",
+        foregroundImage: "./assets/android-foreground.png",
+        monochromeImage: "./assets/android-monochrome.png",
       },
       package: "app.chipin.mobile",
       predictiveBackGestureEnabled: false,
@@ -93,6 +99,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         {
           cameraPermission: "ChipIn uses the camera to photograph receipts.",
           photosPermission: "ChipIn attaches receipt photos to expenses.",
+          // The plugin adds RECORD_AUDIO and NSMicrophoneUsageDescription without
+          // this, and a receipt is a photo, never a recording.
+          microphonePermission: false,
         },
       ],
       [
@@ -110,6 +119,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           backgroundColor: "#F7F2E8",
           dark: {
             backgroundColor: "#171512",
+            image: "./assets/splash-icon-dark.png",
           },
           image: "./assets/splash-icon.png",
           imageWidth: 180,
