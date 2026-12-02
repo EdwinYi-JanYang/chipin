@@ -1,0 +1,286 @@
+import { useQueryClient } from "@tanstack/react-query"
+import * as AppleAuthentication from "expo-apple-authentication"
+import * as Linking from "expo-linking"
+import { useRouter } from "expo-router"
+import * as WebBrowser from "expo-web-browser"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { Alert, Platform } from "react-native"
+
+import { Button } from "@/components/button"
+import { ErrorNotice } from "@/components/error-notice"
+import { ScreenHeader } from "@/components/header"
+import { Screen } from "@/components/screen"
+import { SettingsGroup, SettingsRow } from "@/components/settings/rows"
+import { SkeletonList } from "@/components/skeleton"
+import { AppText } from "@/components/text"
+import {
+  useDeleteV1MeSignInMethodsProvider,
+  useGetV1MeSignInMethods,
+  usePostV1MeSignInMethodsAppleMobile,
+  usePostV1MeSignInMethodsByProviderConnect,
+  usePostV1MeSignInMethodsConnectFinish,
+} from "@/generated/api/client"
+import type { SignInMethodBody } from "@/generated/api/model"
+import { successData } from "@/lib/api-response"
+import { describeError } from "@/lib/errors"
+import {
+  appleConnectRequest,
+  CONNECTED_MESSAGE,
+  type ConnectReturn,
+  connectResultMessage,
+  methodDetail,
+  providerLabel,
+  readConnectReturn,
+  signInMethodErrorMessage,
+} from "@/lib/sign-in-methods"
+import { isAppleSignInCancellation } from "@/session/apple"
+import { createNonce, createState } from "@/session/pkce"
+import { useSession } from "@/session/use-session"
+
+const CONNECT_REDIRECT_PATH = "settings/sign-in-methods"
+
+export default function SignInMethodsScreen() {
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const session = useSession()
+  const methodsQuery = useGetV1MeSignInMethods()
+  const startConnect = usePostV1MeSignInMethodsByProviderConnect()
+  const connectApple = usePostV1MeSignInMethodsAppleMobile()
+  const finishConnect = usePostV1MeSignInMethodsConnectFinish()
+  const disconnectMethod = useDeleteV1MeSignInMethodsProvider()
+  const [busyProvider, setBusyProvider] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+  const pendingState = useRef<string | null>(null)
+  const redeeming = useRef(new Map<string, Promise<void>>())
+  const returnedUrl = Linking.useURL()
+  const handledUrl = useRef<string | null>(null)
+
+  const methods = successData(methodsQuery.data?.data)?.methods ?? []
+
+  const goBack = () => {
+    if (router.canGoBack()) {
+      router.back()
+      return
+    }
+    router.replace("/(tabs)/settings")
+  }
+
+  const handleReturn = useCallback(
+    async (url: string) => {
+      const expectedState = pendingState.current
+      if (expectedState === null) {
+        return
+      }
+      pendingState.current = null
+
+      let outcome: ConnectReturn
+      try {
+        outcome = readConnectReturn(
+          Linking.parse(url).queryParams ?? {},
+          expectedState
+        )
+      } catch (error) {
+        Alert.alert("Could not connect", signInMethodErrorMessage(error))
+        return
+      }
+      if (!outcome.code) {
+        Alert.alert(
+          "Could not connect",
+          connectResultMessage(outcome.result) ??
+            "Connecting stopped before it finished. Try again."
+        )
+        return
+      }
+
+      const code = outcome.code
+      const existing = redeeming.current.get(code)
+      if (existing) {
+        return
+      }
+      const promise = (async () => {
+        try {
+          await finishConnect.mutateAsync({ data: { code } })
+          await queryClient.invalidateQueries()
+          setMessage(CONNECTED_MESSAGE)
+        } catch (error) {
+          Alert.alert("Could not connect", signInMethodErrorMessage(error))
+        }
+      })()
+      redeeming.current.set(code, promise)
+      await promise
+    },
+    [finishConnect, queryClient]
+  )
+
+  useEffect(() => {
+    if (returnedUrl === null || returnedUrl === handledUrl.current) {
+      return
+    }
+    handledUrl.current = returnedUrl
+    void handleReturn(returnedUrl)
+  }, [returnedUrl, handleReturn])
+
+  const connectThroughBrowser = async (provider: string) => {
+    setMessage(null)
+    setBusyProvider(provider)
+
+    try {
+      const redirectUri = Linking.createURL(CONNECT_REDIRECT_PATH)
+      const expectedState = createState()
+      const response = await startConnect.mutateAsync({
+        data: { redirect_uri: redirectUri, state: expectedState },
+        provider,
+      })
+      const body = successData(response.data)
+      if (!body) {
+        throw new Error("Connecting failed. Try again.")
+      }
+
+      const startUrl = session.origin
+        ? new URL(body.start_url, session.origin).toString()
+        : body.start_url
+      pendingState.current = expectedState
+      const result = await WebBrowser.openAuthSessionAsync(
+        startUrl,
+        redirectUri
+      )
+      if (result.type !== "success") {
+        pendingState.current = null
+        return
+      }
+
+      await handleReturn(result.url)
+    } catch (error) {
+      Alert.alert("Could not connect", signInMethodErrorMessage(error))
+    } finally {
+      setBusyProvider(null)
+    }
+  }
+
+  const connectThroughAppleSheet = async () => {
+    setMessage(null)
+    setBusyProvider("apple")
+
+    try {
+      const nonce = await createNonce()
+      let credential: AppleAuthentication.AppleAuthenticationCredential
+      try {
+        credential = await AppleAuthentication.signInAsync({
+          nonce: nonce.hashed,
+          requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
+        })
+      } catch (error) {
+        if (isAppleSignInCancellation(error)) {
+          return
+        }
+        throw error
+      }
+
+      const request = appleConnectRequest(credential, nonce.raw)
+      if (!request) {
+        throw new Error(
+          "Apple did not return a sign-in we can verify. Try again."
+        )
+      }
+
+      await connectApple.mutateAsync({ data: request })
+      await queryClient.invalidateQueries()
+      setMessage(CONNECTED_MESSAGE)
+    } catch (error) {
+      Alert.alert("Could not connect", signInMethodErrorMessage(error))
+    } finally {
+      setBusyProvider(null)
+    }
+  }
+
+  const connect = async (provider: string) => {
+    if (provider === "apple" && Platform.OS === "ios") {
+      await connectThroughAppleSheet()
+      return
+    }
+    await connectThroughBrowser(provider)
+  }
+
+  const disconnect = async (method: SignInMethodBody) => {
+    setMessage(null)
+    setBusyProvider(method.provider)
+
+    try {
+      await disconnectMethod.mutateAsync({ provider: method.provider })
+      await queryClient.invalidateQueries()
+      setMessage(`${providerLabel(method.provider)} disconnected.`)
+    } catch (error) {
+      Alert.alert("Could not disconnect", signInMethodErrorMessage(error))
+    } finally {
+      setBusyProvider(null)
+    }
+  }
+
+  const confirmDisconnect = (method: SignInMethodBody) => {
+    Alert.alert(
+      `Disconnect ${providerLabel(method.provider)}?`,
+      "You can connect it again later. Your sessions stay signed in, and a new sign-in needs one of your other methods.",
+      [
+        { style: "cancel", text: "Cancel" },
+        {
+          onPress: () => void disconnect(method),
+          style: "destructive",
+          text: `Disconnect ${providerLabel(method.provider)}`,
+        },
+      ]
+    )
+  }
+
+  return (
+    <Screen
+      onRefresh={() => void methodsQuery.refetch()}
+      refreshing={methodsQuery.isFetching}
+    >
+      <ScreenHeader onBack={goBack} title="Sign-in methods" />
+
+      {message ? <AppText variant="small">{message}</AppText> : null}
+
+      <AppText tone="muted" variant="small">
+        Every way you can sign in to this ChipIn account. Connect another one
+        the server offers, or disconnect the ones you no longer use.
+      </AppText>
+
+      {methodsQuery.isLoading ? <SkeletonList rows={2} /> : null}
+
+      {!methodsQuery.isLoading && methodsQuery.error ? (
+        <ErrorNotice
+          message={describeError(methodsQuery.error)}
+          onRetry={() => void methodsQuery.refetch()}
+        />
+      ) : null}
+
+      {!methodsQuery.isLoading && !methodsQuery.error ? (
+        <SettingsGroup>
+          {methods.map((method) => (
+            <SettingsRow
+              detail={methodDetail(method)}
+              key={method.provider}
+              label={providerLabel(method.provider)}
+              right={
+                <Button
+                  disabled={busyProvider !== null}
+                  label={method.connected ? "Disconnect" : "Connect"}
+                  loading={busyProvider === method.provider}
+                  onPress={() => {
+                    if (method.connected) {
+                      confirmDisconnect(method)
+                      return
+                    }
+                    void connect(method.provider)
+                  }}
+                  style={{ minHeight: 40 }}
+                  variant={method.connected ? "secondary" : "primary"}
+                />
+              }
+            />
+          ))}
+        </SettingsGroup>
+      ) : null}
+    </Screen>
+  )
+}

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/pl3lee/chipin/api/internal/config"
+	domainidentity "github.com/pl3lee/chipin/api/internal/domain/identity"
 	domainuser "github.com/pl3lee/chipin/api/internal/domain/user"
 	authservice "github.com/pl3lee/chipin/api/internal/service/auth"
 )
@@ -40,6 +41,7 @@ type googleSignInStart struct {
 
 type googleSignInProtocol interface {
 	Begin(start googleSignInStart) string
+	BeginConnect(start connectStart) string
 	Complete(ctx context.Context, callback googleSignInCallback) string
 }
 
@@ -53,20 +55,24 @@ type googleStateStore interface {
 }
 
 type googleSignIn struct {
+	connect         connectSession
 	failureRedirect string
 	generateState   func() (string, error)
 	login           googleLogin
 	provider        googleIdentityProvider
+	settingsBase    string
 	stateStore      googleStateStore
 	successRedirect string
 }
 
-func newGoogleSignIn(cfg config.Config, login googleLogin) *googleSignIn {
+func newGoogleSignIn(cfg config.Config, login googleLogin, connect connectSession) *googleSignIn {
 	return &googleSignIn{
+		connect:         connect,
 		failureRedirect: cfg.GoogleAuthFailureRedirect,
 		generateState:   func() (string, error) { return randomToken(24) },
 		login:           login,
 		provider:        newGoogleOAuthProvider(cfg),
+		settingsBase:    settingsBase(cfg.PublicAppOrigin, cfg.GoogleAuthSuccessRedirect),
 		stateStore:      newOAuthStateStore(googleOAuthStateTTL),
 		successRedirect: cfg.GoogleAuthSuccessRedirect,
 	}
@@ -91,6 +97,23 @@ func (s *googleSignIn) Begin(start googleSignInStart) string {
 	return s.provider.AuthorizationURL(state)
 }
 
+func (s *googleSignIn) BeginConnect(start connectStart) string {
+	start.intent.settingsBase = s.settingsBase
+	if !s.provider.Configured() {
+		slog.Warn("google connect start missing oauth config")
+		return connectResultURL(start.intent, connectResultFailed)
+	}
+
+	state, err := s.generateState()
+	if err != nil || state == "" {
+		slog.Warn("google connect start failed to generate state", "error", err)
+		return connectResultURL(start.intent, connectResultFailed)
+	}
+
+	s.stateStore.Store(state, oauthState{connect: &start.intent})
+	return s.provider.AuthorizationURL(state)
+}
+
 func (s *googleSignIn) Complete(ctx context.Context, callback googleSignInCallback) string {
 	storedState, ok := s.stateStore.Consume(callback.State)
 	if !ok {
@@ -101,6 +124,12 @@ func (s *googleSignIn) Complete(ctx context.Context, callback googleSignInCallba
 			"oauth_error", callback.OAuthError,
 		)
 		return s.failureURL(googleAuthFailedErrorCode)
+	}
+
+	// A connect never signs anyone in: it only adds the identity the provider
+	// proves to the person the intent names.
+	if storedState.connect != nil {
+		return s.completeConnect(ctx, *storedState.connect, callback)
 	}
 
 	if callback.OAuthError != "" {
@@ -149,6 +178,35 @@ func (s *googleSignIn) Complete(ctx context.Context, callback googleSignInCallba
 		target = appendRedirectQuery(target, "state", storedState.webState)
 	}
 	return appendRedirectQuery(target, "sessionToken", loginResult.SessionToken)
+}
+
+func (s *googleSignIn) completeConnect(ctx context.Context, connect connectRequest, callback googleSignInCallback) string {
+	if callback.OAuthError != "" {
+		slog.Warn("google connect provider denied callback", "oauth_error", callback.OAuthError)
+		return connectResultURL(connect, connectResultFailed)
+	}
+
+	intent, failed := consumeConnect(ctx, s.connect, connect, domainidentity.ProviderGoogle)
+	if failed != "" {
+		return failed
+	}
+
+	if !s.provider.Configured() || strings.TrimSpace(callback.Code) == "" {
+		slog.Warn("google connect callback missing provider configuration or code")
+		return connectResultURL(connect, connectResultFailed)
+	}
+
+	identity, err := s.provider.ExchangeIdentity(ctx, callback.Code)
+	if err != nil {
+		slog.Warn("google connect identity exchange failed", "error", err)
+		return connectResultURL(connect, connectResultFailed)
+	}
+	if strings.TrimSpace(identity.Subject) == "" {
+		slog.Warn("google connect callback returned incomplete identity")
+		return connectResultURL(connect, connectResultFailed)
+	}
+
+	return holdConnect(ctx, s.connect, intent, connect, googleConnectIdentity(identity))
 }
 
 func (s *googleSignIn) failureURL(errorCode string) string {

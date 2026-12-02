@@ -404,6 +404,31 @@ func (q *Queries) MarkPersonDeleted(ctx context.Context, arg MarkPersonDeletedPa
 	return i, err
 }
 
+const queueAppleTokenRevocation = `-- name: QueueAppleTokenRevocation :exec
+INSERT INTO apple_token_revocations (id, user_id, client_id, refresh_token, created_at)
+SELECT uuid_generate_v7(), $1::uuid, $2, $3, $4
+WHERE $2::text <> ''
+  AND $3::text <> ''
+ON CONFLICT (client_id, refresh_token) DO NOTHING
+`
+
+type QueueAppleTokenRevocationParams struct {
+	UserID       pgtype.UUID        `json:"user_id"`
+	ClientID     string             `json:"client_id"`
+	RefreshToken string             `json:"refresh_token"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) QueueAppleTokenRevocation(ctx context.Context, arg QueueAppleTokenRevocationParams) error {
+	_, err := q.db.Exec(ctx, queueAppleTokenRevocation,
+		arg.UserID,
+		arg.ClientID,
+		arg.RefreshToken,
+		arg.CreatedAt,
+	)
+	return err
+}
+
 const queueAppleTokenRevocationsForUser = `-- name: QueueAppleTokenRevocationsForUser :many
 INSERT INTO apple_token_revocations (id, user_id, client_id, refresh_token, created_at)
 SELECT uuid_generate_v7(), si.user_id, si.client_id, si.refresh_token, $1

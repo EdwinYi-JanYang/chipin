@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -155,6 +156,176 @@ func (r *SignInRepositoryImpl) ResolveSignIn(ctx context.Context, input domainid
 
 		return domainidentity.Resolved{}, fmt.Errorf("resolve sign-in: %w", txErr)
 	}
+}
+
+// AttachIdentity writes one new identity row and touches nothing else on the
+// person.
+func (r *SignInRepositoryImpl) AttachIdentity(ctx context.Context, input domainidentity.AttachInput) (domainidentity.Identity, error) {
+	signIn := input.Identity
+	signIn.Provider = signIn.NormalizedProvider()
+	signIn.Subject = signIn.NormalizedSubject()
+	signIn.Email = signIn.NormalizedEmail()
+	if !signIn.IsValid() || signIn.UserID == uuid.Nil {
+		return domainidentity.Identity{}, domainidentity.ErrInvalidSubject
+	}
+
+	var attached domainidentity.Identity
+
+	txErr := r.transactor.InTx(ctx, r.queries, func(queries *sqlc.Queries) error {
+		if err := queries.LockSignInSubject(ctx, signIn.LockKey()); err != nil {
+			return err
+		}
+
+		if _, err := queries.LockUserForSignIn(ctx, pgtypeUUID(signIn.UserID)); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domainidentity.ErrPersonDeleted
+			}
+
+			return fmt.Errorf("lock person for connect: %w", err)
+		}
+
+		existing, err := queries.GetSignInIdentity(ctx, sqlc.GetSignInIdentityParams{
+			Provider: string(signIn.Provider),
+			Subject:  signIn.Subject,
+		})
+		switch {
+		case err == nil:
+			if uuidFromPgtype(existing.UserID) != signIn.UserID {
+				return domainidentity.ErrIdentityInUse
+			}
+			// The same identity on the same person is the state the person
+			// asked for, so a second attempt after a lost response succeeds.
+			attached = toDomainIdentity(existing)
+			return r.clearDisconnection(ctx, queries, signIn.UserID, signIn.Provider)
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("read identity before connect: %w", err)
+		}
+
+		_, heldErr := queries.GetUserSignInIdentity(ctx, sqlc.GetUserSignInIdentityParams{
+			UserID:   pgtypeUUID(signIn.UserID),
+			Provider: string(signIn.Provider),
+		})
+		switch {
+		case heldErr == nil:
+			return domainidentity.ErrAlreadyConnected
+		case !errors.Is(heldErr, pgx.ErrNoRows):
+			return fmt.Errorf("read person provider before connect: %w", heldErr)
+		}
+
+		created, createErr := queries.CreateSignInIdentity(ctx, sqlc.CreateSignInIdentityParams{
+			ID:                 pgtypeUUID(signIn.ID),
+			UserID:             pgtypeUUID(signIn.UserID),
+			Provider:           string(signIn.Provider),
+			Subject:            signIn.Subject,
+			ClientID:           signIn.ClientID,
+			Email:              pgtypeText(signIn.Email),
+			EmailVerified:      signIn.EmailVerified,
+			EmailAuthoritative: signIn.EmailAuthoritative,
+			IsPrivateEmail:     signIn.IsPrivateEmail,
+			RefreshToken:       pgtypeText(signIn.RefreshToken),
+			CreatedAt:          pgtypeTimestamptz(signIn.CreatedAt),
+			UpdatedAt:          pgtypeTimestamptz(signIn.UpdatedAt),
+		})
+		if createErr != nil {
+			if isUniqueViolation(createErr) {
+				return domainidentity.ErrIdentityInUse
+			}
+
+			return fmt.Errorf("attach identity: %w", createErr)
+		}
+
+		attached = toDomainIdentity(created)
+		return r.clearDisconnection(ctx, queries, signIn.UserID, signIn.Provider)
+	})
+	if txErr != nil {
+		return domainidentity.Identity{}, fmt.Errorf("attach identity: %w", txErr)
+	}
+
+	return attached, nil
+}
+
+func (r *SignInRepositoryImpl) clearDisconnection(ctx context.Context, queries *sqlc.Queries, userID uuid.UUID, provider domainidentity.Provider) error {
+	if err := queries.ClearSignInDisconnection(ctx, sqlc.ClearSignInDisconnectionParams{
+		UserID:   pgtypeUUID(userID),
+		Provider: string(provider),
+	}); err != nil {
+		return fmt.Errorf("clear sign-in disconnection: %w", err)
+	}
+
+	return nil
+}
+
+// DetachIdentity refuses the last Google or Apple identity and queues the Apple
+// refresh token in the same transaction as the delete.
+func (r *SignInRepositoryImpl) DetachIdentity(ctx context.Context, input domainidentity.DetachInput) (domainidentity.Identity, error) {
+	provider := domainidentity.Provider(strings.TrimSpace(string(input.Provider)))
+
+	var detached domainidentity.Identity
+
+	txErr := r.transactor.InTx(ctx, r.queries, func(queries *sqlc.Queries) error {
+		if _, err := queries.LockUserForSignIn(ctx, pgtypeUUID(input.UserID)); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domainidentity.ErrPersonDeleted
+			}
+
+			return fmt.Errorf("lock person for disconnect: %w", err)
+		}
+
+		held, err := queries.GetUserSignInIdentity(ctx, sqlc.GetUserSignInIdentityParams{
+			UserID:   pgtypeUUID(input.UserID),
+			Provider: string(provider),
+		})
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return domainidentity.ErrSignInMethodNotConnected
+			}
+
+			return fmt.Errorf("read identity for disconnect: %w", err)
+		}
+
+		methods, countErr := queries.CountUserSignInMethods(ctx, pgtypeUUID(input.UserID))
+		if countErr != nil {
+			return fmt.Errorf("count sign-in methods: %w", countErr)
+		}
+		if methods <= 1 {
+			return domainidentity.ErrLastSignInMethod
+		}
+
+		if provider == domainidentity.ProviderApple {
+			if err := queries.QueueAppleTokenRevocation(ctx, sqlc.QueueAppleTokenRevocationParams{
+				UserID:       pgtypeUUID(input.UserID),
+				ClientID:     held.ClientID,
+				RefreshToken: textFromPgtype(held.RefreshToken),
+				CreatedAt:    pgtypeTimestamptz(input.At),
+			}); err != nil {
+				return fmt.Errorf("queue apple token revocation: %w", err)
+			}
+		}
+
+		deleted, deleteErr := queries.DeleteSignInIdentity(ctx, held.ID)
+		if deleteErr != nil {
+			return fmt.Errorf("delete identity: %w", deleteErr)
+		}
+		if deleted == 0 {
+			return domainidentity.ErrSignInMethodNotConnected
+		}
+
+		if err := queries.RecordSignInDisconnection(ctx, sqlc.RecordSignInDisconnectionParams{
+			UserID:         pgtypeUUID(input.UserID),
+			Provider:       string(provider),
+			DisconnectedAt: pgtypeTimestamptz(input.At),
+		}); err != nil {
+			return fmt.Errorf("record sign-in disconnection: %w", err)
+		}
+
+		detached = toDomainIdentity(held)
+		return nil
+	})
+	if txErr != nil {
+		return domainidentity.Identity{}, fmt.Errorf("detach identity: %w", txErr)
+	}
+
+	return detached, nil
 }
 
 // refreshSignIn records a repeat sign-in: the provider proves the same subject

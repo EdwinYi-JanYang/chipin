@@ -97,6 +97,58 @@ func (i Identity) LockKey() string {
 	return string(i.NormalizedProvider()) + ":" + i.NormalizedSubject()
 }
 
+// SignInMethod is one way a signed-in person can sign in. The App Review
+// identity is a sign-in but never a method.
+type SignInMethod struct {
+	Provider       Provider
+	Email          string
+	IsPrivateEmail bool
+}
+
+// SignInMethodOf answers false for a provider Settings does not offer.
+func (i Identity) SignInMethodOf() (SignInMethod, bool) {
+	switch i.NormalizedProvider() {
+	case ProviderGoogle, ProviderApple:
+		return SignInMethod{
+			Provider:       i.NormalizedProvider(),
+			Email:          i.NormalizedEmail(),
+			IsPrivateEmail: i.IsPrivateEmail,
+		}, true
+	default:
+		return SignInMethod{}, false
+	}
+}
+
+// ConnectIntent is one browser round trip that adds a provider identity to the
+// person who started it.
+type ConnectIntent struct {
+	ID       uuid.UUID
+	UserID   uuid.UUID
+	Provider Provider
+	// AppRedirect and AppState return the result to the app that started the
+	// flow; both are empty for the web app, which reads the result on Settings.
+	AppRedirect string
+	AppState    string
+}
+
+// ConnectGrant is the identity a finished provider round trip proved, held for
+// the person who started it until that person redeems Code.
+type ConnectGrant struct {
+	Code     string
+	UserID   uuid.UUID
+	Identity Identity
+}
+
+type AttachInput struct {
+	Identity Identity
+}
+
+type DetachInput struct {
+	UserID   uuid.UUID
+	Provider Provider
+	At       time.Time
+}
+
 // ResolveInput is a verified sign-in to turn into the person who owns it.
 type ResolveInput struct {
 	Identity Identity

@@ -43,6 +43,13 @@ const (
 	ErrorKeyInvalidUserCode      ErrorKey = "invalid_user_code"
 	ErrorKeyUserCodeLocked       ErrorKey = "user_code_locked"
 	ErrorKeyAccountMismatch      ErrorKey = "account_mismatch"
+
+	ErrorKeyNotAvailable     ErrorKey = "not_available"
+	ErrorKeyIdentityInUse    ErrorKey = "identity_in_use"
+	ErrorKeyAlreadyConnected ErrorKey = "already_connected"
+	ErrorKeyConnectExpired   ErrorKey = "connect_expired"
+	ErrorKeyConnectMismatch  ErrorKey = "connect_mismatch"
+	ErrorKeyLastSignInMethod ErrorKey = "last_sign_in_method"
 )
 
 type ErrorModel struct {
@@ -106,6 +113,10 @@ func Forbidden(key ErrorKey, detail string) huma.StatusError {
 
 func Conflict(key ErrorKey, detail string) huma.StatusError {
 	return newError(http.StatusConflict, key, detail)
+}
+
+func Gone(key ErrorKey, detail string) huma.StatusError {
+	return newError(http.StatusGone, key, detail)
 }
 
 func UnprocessableEntity(key ErrorKey, detail string) huma.StatusError {

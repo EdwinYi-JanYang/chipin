@@ -71,6 +71,36 @@ func (q *Queries) ClaimPlaceholder(ctx context.Context, arg ClaimPlaceholderPara
 	return i, err
 }
 
+const clearSignInDisconnection = `-- name: ClearSignInDisconnection :exec
+DELETE FROM sign_in_disconnections
+WHERE user_id = $1::uuid
+  AND provider = $2::text
+`
+
+type ClearSignInDisconnectionParams struct {
+	UserID   pgtype.UUID `json:"user_id"`
+	Provider string      `json:"provider"`
+}
+
+func (q *Queries) ClearSignInDisconnection(ctx context.Context, arg ClearSignInDisconnectionParams) error {
+	_, err := q.db.Exec(ctx, clearSignInDisconnection, arg.UserID, arg.Provider)
+	return err
+}
+
+const countUserSignInMethods = `-- name: CountUserSignInMethods :one
+SELECT count(*)
+FROM sign_in_identities
+WHERE user_id = $1::uuid
+  AND provider IN ('google', 'apple')
+`
+
+func (q *Queries) CountUserSignInMethods(ctx context.Context, userID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countUserSignInMethods, userID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createSignInIdentity = `-- name: CreateSignInIdentity :one
 INSERT INTO sign_in_identities (
     id,
@@ -161,6 +191,19 @@ func (q *Queries) DeleteSignInIdentitiesForUser(ctx context.Context, userID pgty
 	return err
 }
 
+const deleteSignInIdentity = `-- name: DeleteSignInIdentity :execrows
+DELETE FROM sign_in_identities
+WHERE id = $1::uuid
+`
+
+func (q *Queries) DeleteSignInIdentity(ctx context.Context, id pgtype.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteSignInIdentity, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getSignInIdentity = `-- name: GetSignInIdentity :one
 SELECT id, user_id, provider, subject, client_id, email, email_verified,
        email_authoritative, is_private_email, refresh_token, created_at, updated_at
@@ -208,6 +251,11 @@ WHERE u.email = $1::text
       SELECT 1 FROM sign_in_identities same
       WHERE same.user_id = u.id
         AND same.provider = $2::text
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM sign_in_disconnections disconnected
+      WHERE disconnected.user_id = u.id
+        AND disconnected.provider = $2::text
   )
   AND u.deleted_at IS NULL
 LIMIT 1
@@ -302,6 +350,39 @@ func (q *Queries) GetUserByIdentity(ctx context.Context, arg GetUserByIdentityPa
 		&i.OnboardedAt,
 		&i.DeletedAt,
 		&i.HasIdentity,
+	)
+	return i, err
+}
+
+const getUserSignInIdentity = `-- name: GetUserSignInIdentity :one
+SELECT id, user_id, provider, subject, client_id, email, email_verified,
+       email_authoritative, is_private_email, refresh_token, created_at, updated_at
+FROM sign_in_identities
+WHERE user_id = $1::uuid
+  AND provider = $2::text
+`
+
+type GetUserSignInIdentityParams struct {
+	UserID   pgtype.UUID `json:"user_id"`
+	Provider string      `json:"provider"`
+}
+
+func (q *Queries) GetUserSignInIdentity(ctx context.Context, arg GetUserSignInIdentityParams) (SignInIdentity, error) {
+	row := q.db.QueryRow(ctx, getUserSignInIdentity, arg.UserID, arg.Provider)
+	var i SignInIdentity
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Provider,
+		&i.Subject,
+		&i.ClientID,
+		&i.Email,
+		&i.EmailVerified,
+		&i.EmailAuthoritative,
+		&i.IsPrivateEmail,
+		&i.RefreshToken,
+		&i.CreatedAt,
+		&i.UpdatedAt,
 	)
 	return i, err
 }
@@ -407,6 +488,23 @@ func (q *Queries) LockUserForSignIn(ctx context.Context, id pgtype.UUID) (pgtype
 	var id_2 pgtype.UUID
 	err := row.Scan(&id_2)
 	return id_2, err
+}
+
+const recordSignInDisconnection = `-- name: RecordSignInDisconnection :exec
+INSERT INTO sign_in_disconnections (user_id, provider, disconnected_at)
+VALUES ($1::uuid, $2::text, $3)
+ON CONFLICT (user_id, provider) DO NOTHING
+`
+
+type RecordSignInDisconnectionParams struct {
+	UserID         pgtype.UUID        `json:"user_id"`
+	Provider       string             `json:"provider"`
+	DisconnectedAt pgtype.Timestamptz `json:"disconnected_at"`
+}
+
+func (q *Queries) RecordSignInDisconnection(ctx context.Context, arg RecordSignInDisconnectionParams) error {
+	_, err := q.db.Exec(ctx, recordSignInDisconnection, arg.UserID, arg.Provider, arg.DisconnectedAt)
+	return err
 }
 
 const updateSignInIdentityOnSignIn = `-- name: UpdateSignInIdentityOnSignIn :one

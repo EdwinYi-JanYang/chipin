@@ -58,6 +58,13 @@ export type ApiExpense = {
   shares: { person: ApiPerson; owed_minor: number }[]
 }
 
+export type ApiSignInMethod = {
+  connected: boolean
+  email: string | null
+  is_private_email: boolean
+  provider: string
+}
+
 export type ApiTestSession = {
   user_id: string
   email: string
@@ -137,6 +144,59 @@ export const devApi = {
     await apiJson<ApiPerson & { default_currency: string }>("/v1/me"),
   patchMe: async (body: { name?: string; default_currency?: string }) =>
     await apiJson("/v1/me", jsonInit(body, "PATCH")),
+  signInMethods: async () =>
+    (await apiJson<{ methods: ApiSignInMethod[] }>("/v1/me/sign-in-methods"))
+      .methods,
+}
+
+export type TestSignInIdentity = {
+  user_id: string
+  provider: string
+  subject: string
+  email?: string
+  client_id?: string
+  refresh_token?: string
+}
+
+// Only a test server answers these: no suite can walk a real Google or Apple
+// consent screen.
+export const attachTestIdentity = async (body: TestSignInIdentity) => {
+  // The route answers 204, so it is read as an acknowledgement and not as JSON.
+  await apiFetch("/test/auth/identity", {
+    ...jsonInit(body),
+    headers: {
+      "Content-Type": "application/json",
+      "X-Test-Auth-Secret": e2eEnv.authSecret,
+    },
+  })
+}
+
+export const beginTestConnectGrant = async (
+  body: TestSignInIdentity
+): Promise<string> => {
+  const grant = await apiJson<{ code: string }>("/test/auth/connect-grant", {
+    ...jsonInit(body),
+    headers: {
+      "Content-Type": "application/json",
+      "X-Test-Auth-Secret": e2eEnv.authSecret,
+    },
+  })
+
+  return grant.code
+}
+
+// detachSignInMethod accepts a 409: the seed leaves one method, which a cleanup
+// cannot remove.
+export const detachSignInMethod = async (provider: string) => {
+  const response = await e2eFetch(`/v1/me/sign-in-methods/${provider}`, {
+    method: "DELETE",
+  })
+  if (response.ok || response.status === 404 || response.status === 409) {
+    return
+  }
+  throw new Error(
+    `DELETE /v1/me/sign-in-methods/${provider}: ${response.status} ${await response.text()}`
+  )
 }
 
 export const apiAs = async (

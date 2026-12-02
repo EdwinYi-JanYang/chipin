@@ -43,7 +43,7 @@ start_docker_datastores() {
 		redis:7 redis-server --save '' --appendonly no >/dev/null
 
 	local deadline=$(( $(date +%s) + 60 ))
-	until docker exec "$E2E_POSTGRES_CONTAINER" pg_isready -U "$E2E_POSTGRES_USER" -d "$E2E_POSTGRES_DB" >/dev/null 2>&1; do
+	until docker exec "$E2E_POSTGRES_CONTAINER" pg_isready -h 127.0.0.1 -U "$E2E_POSTGRES_USER" -d "$E2E_POSTGRES_DB" >/dev/null 2>&1; do
 		if [ "$(date +%s)" -ge "$deadline" ]; then
 			docker logs --tail 30 "$E2E_POSTGRES_CONTAINER" >&2 || true
 			fail_with_log "postgres did not become ready"
@@ -183,6 +183,11 @@ start_api() {
 			E2E_AUTH_SECRET="$E2E_AUTH_SECRET" \
 			REVIEW_ACCOUNT_EMAIL="$E2E_REVIEW_EMAIL" \
 			REVIEW_ACCOUNT_PASSWORD_HASH="$(cat "$E2E_REVIEW_PASSWORD_HASH_FILE")" \
+			APPLE_KEY_ID="$E2E_APPLE_KEY_ID" \
+			APPLE_TEAM_ID="$E2E_APPLE_TEAM_ID" \
+			APPLE_SERVICES_ID="$E2E_APPLE_SERVICES_ID" \
+			APPLE_PRIVATE_KEY="$E2E_APPLE_PRIVATE_KEY" \
+			APPLE_REDIRECT_URL="$E2E_APPLE_REDIRECT_URL" \
 			UPLOAD_DIR="$RUN_DIR/uploads" \
 			"$BIN_DIR/api"
 	) >> "$LOG_DIR/api.log" 2>&1 &
@@ -208,6 +213,11 @@ start_invited_api() {
 			FX_BASE_URL="$E2E_FX_URL" \
 			FX_FALLBACK_BASE_URL="$E2E_FX_URL/v1/currencies" \
 			E2E_AUTH_SECRET="$E2E_AUTH_SECRET" \
+			APPLE_KEY_ID="$E2E_APPLE_KEY_ID" \
+			APPLE_TEAM_ID="$E2E_APPLE_TEAM_ID" \
+			APPLE_SERVICES_ID="$E2E_APPLE_SERVICES_ID" \
+			APPLE_PRIVATE_KEY="$E2E_APPLE_PRIVATE_KEY" \
+			APPLE_REDIRECT_URL="$E2E_APPLE_REDIRECT_URL" \
 			UPLOAD_DIR="$RUN_DIR/uploads-invited" \
 			"$BIN_DIR/api"
 	) >> "$LOG_DIR/api-invited.log" 2>&1 &

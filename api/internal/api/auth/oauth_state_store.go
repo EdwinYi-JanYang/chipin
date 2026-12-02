@@ -3,15 +3,24 @@ package auth
 import (
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
+	domainidentity "github.com/pl3lee/chipin/api/internal/domain/identity"
 )
 
-// oauthState is what one sign-in carries from start to callback: the group
-// invite it followed, the web app's return state, and the nonce that binds an
-// Apple identity token to this request.
 type oauthState struct {
+	connect  *connectRequest
 	invite   string
 	nonce    string
 	webState string
+}
+
+type connectRequest struct {
+	intentID     uuid.UUID
+	provider     domainidentity.Provider
+	appRedirect  string
+	appState     string
+	settingsBase string
 }
 
 type oauthStateStore struct {
