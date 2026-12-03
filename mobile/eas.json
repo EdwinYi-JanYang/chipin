@@ -7,8 +7,7 @@
     "development": {
       "distribution": "internal",
       "env": {
-        "APP_VARIANT": "development",
-        "EXPO_PUBLIC_DEFAULT_SERVER_URL": ""
+        "APP_VARIANT": "development"
       },
       "android": {
         "buildType": "apk"
@@ -39,6 +38,9 @@
   },
   "submit": {
     "production": {
+      "ios": {
+        "ascAppId": "6842276306"
+      },
       "android": {
         "track": "internal",
         "releaseStatus": "draft"
