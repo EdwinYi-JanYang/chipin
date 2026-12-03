@@ -1,4 +1,6 @@
 import * as SecureStore from "expo-secure-store"
+import type { AnalyticsTarget } from "@/analytics/target"
+import { parseAnalyticsTarget } from "@/analytics/target"
 import type { OnboardingDone } from "@/lib/onboarding"
 import type { Discovery, DiscoveryMode, SignupMode } from "./api"
 import { DiscoveryError, discoverServer, fetchLocalBypassToken } from "./api"
@@ -10,10 +12,12 @@ const SIGNUP_KEY = "chipin.signupMode"
 const PROVIDERS_KEY = "chipin.authProviders"
 const PENDING_INVITE_KEY = "chipin.pendingInvite"
 const ONBOARDING_DONE_KEY = "chipin.onboardingDone"
+const ANALYTICS_KEY = "chipin.analytics"
 
 export type SessionPhase = "loading" | "ready" | "needs-sign-in"
 
 export type SessionState = {
+  analytics: AnalyticsTarget | null
   authProviders: string[]
   message: string | null
   notice: string | null
@@ -27,6 +31,7 @@ export type SessionState = {
 }
 
 let state: SessionState = {
+  analytics: null,
   authProviders: [],
   message: null,
   notice: null,
@@ -113,11 +118,21 @@ export const clearPendingInvite = async (): Promise<void> => {
   await SecureStore.deleteItemAsync(PENDING_INVITE_KEY).catch(() => undefined)
 }
 
+// serverEpoch changes whenever the app points at another server, so a slow
+// discovery answer for the previous one cannot overwrite the saved target.
+let serverEpoch = 0
+
+const persistAnalytics = (target: AnalyticsTarget | null) =>
+  target === null
+    ? SecureStore.deleteItemAsync(ANALYTICS_KEY)
+    : SecureStore.setItemAsync(ANALYTICS_KEY, JSON.stringify(target))
+
 export const adoptServer = async (
   origin: string,
   discovery: Discovery,
   token: string
 ): Promise<void> => {
+  serverEpoch += 1
   await Promise.all([
     SecureStore.setItemAsync(ORIGIN_KEY, origin),
     SecureStore.setItemAsync(MODE_KEY, discovery.signIn),
@@ -127,9 +142,11 @@ export const adoptServer = async (
       JSON.stringify(discovery.authProviders)
     ),
     SecureStore.setItemAsync(TOKEN_KEY, token),
+    persistAnalytics(discovery.analytics),
   ])
   clearOnboardingDone()
   update({
+    analytics: discovery.analytics,
     authProviders: discovery.authProviders,
     message: null,
     origin,
@@ -144,6 +161,7 @@ export const adoptServerForSignIn = async (
   origin: string,
   discovery: Discovery
 ): Promise<void> => {
+  serverEpoch += 1
   await Promise.all([
     SecureStore.setItemAsync(ORIGIN_KEY, origin),
     SecureStore.setItemAsync(MODE_KEY, discovery.signIn),
@@ -154,8 +172,10 @@ export const adoptServerForSignIn = async (
     ),
     SecureStore.deleteItemAsync(TOKEN_KEY),
     SecureStore.deleteItemAsync(ONBOARDING_DONE_KEY),
+    persistAnalytics(discovery.analytics),
   ])
   update({
+    analytics: discovery.analytics,
     authProviders: discovery.authProviders,
     message: null,
     onboardingDone: null,
@@ -168,6 +188,7 @@ export const adoptServerForSignIn = async (
 }
 
 export const clearServer = async (): Promise<void> => {
+  serverEpoch += 1
   await Promise.all([
     SecureStore.deleteItemAsync(ORIGIN_KEY),
     SecureStore.deleteItemAsync(TOKEN_KEY),
@@ -176,8 +197,10 @@ export const clearServer = async (): Promise<void> => {
     SecureStore.deleteItemAsync(PROVIDERS_KEY),
     SecureStore.deleteItemAsync(PENDING_INVITE_KEY),
     SecureStore.deleteItemAsync(ONBOARDING_DONE_KEY),
+    SecureStore.deleteItemAsync(ANALYTICS_KEY),
   ])
   update({
+    analytics: null,
     authProviders: [],
     message: null,
     onboardingDone: null,
@@ -229,6 +252,7 @@ export const bootstrapLocalSession = async (origin: string): Promise<void> => {
 let hydratePromise: Promise<void> | null = null
 
 type StoredSession = {
+  analytics: AnalyticsTarget | null
   authProviders: string[] | null
   mode: DiscoveryMode | null
   onboardingDone: OnboardingDone | null
@@ -250,6 +274,18 @@ const readStoredProviders = (value: string | null): string[] | null => {
           (entry): entry is string => typeof entry === "string" && entry !== ""
         )
       : null
+  } catch {
+    return null
+  }
+}
+
+const readStoredAnalytics = (value: string | null): AnalyticsTarget | null => {
+  if (value === null) {
+    return null
+  }
+
+  try {
+    return parseAnalyticsTarget(JSON.parse(value))
   } catch {
     return null
   }
@@ -295,6 +331,7 @@ const readStoredSession = async (): Promise<StoredSession> => {
     providers,
     pendingInvite,
     onboardingDone,
+    analytics,
   ] = await Promise.all([
     SecureStore.getItemAsync(ORIGIN_KEY),
     SecureStore.getItemAsync(TOKEN_KEY),
@@ -303,9 +340,11 @@ const readStoredSession = async (): Promise<StoredSession> => {
     SecureStore.getItemAsync(PROVIDERS_KEY),
     SecureStore.getItemAsync(PENDING_INVITE_KEY),
     SecureStore.getItemAsync(ONBOARDING_DONE_KEY),
+    SecureStore.getItemAsync(ANALYTICS_KEY),
   ])
 
   return {
+    analytics: readStoredAnalytics(analytics),
     authProviders: readStoredProviders(providers),
     mode: mode === "google" || mode === "local-bypass" ? mode : null,
     onboardingDone: readStoredOnboardingDone(onboardingDone),
@@ -313,6 +352,32 @@ const readStoredSession = async (): Promise<StoredSession> => {
     pendingInvite,
     signup: signup === "invited" ? "invited" : "open",
     token,
+  }
+}
+
+// refreshAnalytics re-reads the target on a launch that already has a
+// session, so an installation that upgrades to this build starts reporting and
+// a server that turns PostHog off stops it, both without a new sign-in. A
+// server that cannot be reached keeps the last answer and the next launch
+// tries again.
+const refreshAnalytics = async (stored: StoredSession): Promise<void> => {
+  if (!stored.origin) {
+    return
+  }
+
+  const epoch = serverEpoch
+  const current = () => epoch === serverEpoch && state.origin === stored.origin
+  try {
+    const discovery = await discoverServer(stored.origin)
+    if (!current()) {
+      return
+    }
+    await persistAnalytics(discovery.analytics)
+    if (current()) {
+      update({ analytics: discovery.analytics })
+    }
+  } catch {
+    // Offline or an older server: keep the saved target until it answers.
   }
 }
 
@@ -333,6 +398,7 @@ const hydrate = async (): Promise<void> => {
   }
 
   update({
+    analytics: stored.analytics,
     authProviders: stored.authProviders ?? [],
     onboardingDone:
       stored.onboardingDone?.origin === stored.origin
@@ -347,6 +413,7 @@ const hydrate = async (): Promise<void> => {
 
   if (stored.token) {
     markReady()
+    await refreshAnalytics(stored)
     return
   }
 
@@ -364,8 +431,10 @@ const hydrate = async (): Promise<void> => {
           PROVIDERS_KEY,
           JSON.stringify(discovery.authProviders)
         ),
+        persistAnalytics(discovery.analytics),
       ])
       update({
+        analytics: discovery.analytics,
         authProviders: discovery.authProviders,
         signIn: discovery.signIn,
         signup: discovery.signup,
