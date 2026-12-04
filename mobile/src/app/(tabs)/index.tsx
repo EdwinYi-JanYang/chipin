@@ -33,6 +33,7 @@ import {
   homeSummary,
 } from "@/lib/home"
 import { pluralize } from "@/lib/plural"
+import { useLargeText } from "@/theme/layout"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
 
@@ -70,6 +71,15 @@ function Headline({
           tone={converted.netMinor > 0 ? "owed" : "owe"}
           variant="title"
         />
+        {figures.mixedCurrencies ? (
+          <>
+            {" "}
+            <RatesNote
+              currency={converted.currency}
+              ratesDate={converted.ratesDate}
+            />
+          </>
+        ) : null}
       </AppText>
     )
   }
@@ -122,7 +132,8 @@ function Summary({ entries }: { entries: HomeSummaryEntry[] }) {
   )
 }
 
-function Approximate({
+// Sits next to the converted total so the approximation reads with it.
+function RatesNote({
   currency,
   ratesDate,
 }: {
@@ -132,17 +143,15 @@ function Approximate({
   const sentence = ratesSentence(ratesDate)
 
   return (
-    <Pressable
+    <AppText
       accessibilityLabel={sentence}
       accessibilityRole="button"
-      hitSlop={8}
       onPress={() => Alert.alert(`Converted to ${currency}`, sentence)}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      tone="muted"
+      variant="title"
     >
-      <AppText tone="muted" variant="small">
-        ≈
-      </AppText>
-    </Pressable>
+      ≈
+    </AppText>
   )
 }
 
@@ -217,9 +226,10 @@ function PersonRow({
           borderColor: colors.border,
           borderRadius: radii.pill,
           borderWidth: 1,
+          justifyContent: "center",
+          minHeight: 44,
           opacity: pressed ? 0.65 : 1,
           paddingHorizontal: 12,
-          paddingVertical: 8,
         })}
       >
         <AppText tone="accent" variant="small">
@@ -233,6 +243,9 @@ function PersonRow({
 export default function HomeScreen() {
   const router = useRouter()
   const [settledOpen, setSettledOpen] = useState(false)
+  // Two half-width buttons leave "Add expense" two words at the largest text
+  // size, so they stack instead.
+  const stackedActions = useLargeText()
 
   const meQuery = useGetV1Me()
   const balancesQuery = useGetV1Balances()
@@ -304,17 +317,22 @@ export default function HomeScreen() {
           <AppText tone="muted">
             Add a group or an expense and ChipIn keeps track of who owes whom.
           </AppText>
-          <View style={{ flexDirection: "row", gap: 10 }}>
+          <View
+            style={{
+              flexDirection: stackedActions ? "column" : "row",
+              gap: 10,
+            }}
+          >
             <Button
               label="New group"
               onPress={() => router.push("/group/new")}
-              style={{ flex: 1 }}
+              style={stackedActions ? undefined : { flex: 1 }}
               variant="secondary"
             />
             <Button
               label="Add expense"
               onPress={() => router.push("/expense/new")}
-              style={{ flex: 1 }}
+              style={stackedActions ? undefined : { flex: 1 }}
             />
           </View>
           <Pressable
@@ -336,17 +354,7 @@ export default function HomeScreen() {
 
       {!loading && !firstRun ? (
         <View style={{ gap: 6 }}>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
-            <View style={{ flex: 1 }}>
-              <Headline figures={figures} standing={standing} />
-            </View>
-            {figures.converted && figures.mixedCurrencies ? (
-              <Approximate
-                currency={figures.converted.currency}
-                ratesDate={figures.converted.ratesDate}
-              />
-            ) : null}
-          </View>
+          <Headline figures={figures} standing={standing} />
           <Summary entries={summary} />
         </View>
       ) : null}

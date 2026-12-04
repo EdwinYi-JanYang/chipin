@@ -26,8 +26,10 @@ import { GroupKindIcon } from "@/components/groups/group-kind-icon"
 import { GroupPosition } from "@/components/groups/group-position"
 import { GroupTotals } from "@/components/groups/group-totals"
 import { ScreenHeader } from "@/components/header"
+import { Notice } from "@/components/notice"
+import { contentColumn } from "@/components/screen"
 import { SkeletonList } from "@/components/skeleton"
-import { AppText, type TextTone } from "@/components/text"
+import { AppText } from "@/components/text"
 import {
   getGetV1ExpensesQueryKey,
   getV1Expenses,
@@ -95,7 +97,7 @@ export default function GroupDetailScreen() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [message, setMessage] = useState<{
     text: string
-    tone: TextTone
+    tone: "error" | "success"
   } | null>(null)
 
   const error =
@@ -121,11 +123,11 @@ export default function GroupDetailScreen() {
     setMessage(null)
     try {
       await Clipboard.setStringAsync(group.invite_url)
-      setMessage({ text: "Invite link copied.", tone: "muted" })
+      setMessage({ text: "Invite link copied.", tone: "success" })
     } catch {
       setMessage({
         text: "Could not copy the link. Open Settings to copy it.",
-        tone: "owe",
+        tone: "error",
       })
     }
   }
@@ -139,7 +141,7 @@ export default function GroupDetailScreen() {
     try {
       await Share.share({ message: group.invite_url })
     } catch (shareError) {
-      setMessage({ text: groupErrorMessage(shareError), tone: "owe" })
+      setMessage({ text: groupErrorMessage(shareError), tone: "error" })
     }
   }
 
@@ -158,10 +160,10 @@ export default function GroupDetailScreen() {
       void queryClient.invalidateQueries()
       setMessage({
         text: archived ? "Group archived." : "Group unarchived.",
-        tone: "muted",
+        tone: "success",
       })
     } catch (archiveError) {
-      setMessage({ text: groupErrorMessage(archiveError), tone: "owe" })
+      setMessage({ text: groupErrorMessage(archiveError), tone: "error" })
     }
   }
 
@@ -202,14 +204,17 @@ export default function GroupDetailScreen() {
 
   const isLoading = groupQuery.isLoading || balancesQuery.isLoading
   const loadingMore = expensesQuery.isFetchingNextPage
+  // A group with no expenses has nothing to total yet; the empty list says it.
+  const showTotals = expensesQuery.isLoading || expenses.length > 0
 
   return (
     <SafeAreaView
-      edges={["top", "left", "right"]}
+      edges={["top", "left", "right", "bottom"]}
       style={{ backgroundColor: colors.page, flex: 1 }}
     >
       <FlatList
         contentContainerStyle={{
+          ...contentColumn,
           paddingBottom: 40,
           paddingHorizontal: 20,
           paddingTop: 8,
@@ -304,39 +309,43 @@ export default function GroupDetailScreen() {
                   }
                 />
 
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <Button
-                    label="Settle up"
-                    onPress={() =>
-                      router.push(
-                        `/settle-up?groupId=${encodeURIComponent(group.id)}`
-                      )
-                    }
-                    style={{ flex: 1 }}
-                    variant="secondary"
-                  />
-                  <Button
-                    label="Search"
-                    onPress={() =>
-                      router.push(
-                        `/expenses?groupId=${encodeURIComponent(group.id)}`
-                      )
-                    }
-                    style={{ flex: 1 }}
-                    variant="secondary"
-                  />
-                </View>
-
-                {message ? (
-                  <AppText tone={message.tone} variant="small">
-                    {message.text}
-                  </AppText>
+                {/* With nothing in the ledger, settling up and searching have
+                    nothing to act on, so the empty state keeps one way in. */}
+                {showTotals ? (
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <Button
+                      label="Settle up"
+                      onPress={() =>
+                        router.push(
+                          `/settle-up?groupId=${encodeURIComponent(group.id)}`
+                        )
+                      }
+                      style={{ flex: 1 }}
+                      variant="secondary"
+                    />
+                    <Button
+                      label="Search"
+                      onPress={() =>
+                        router.push(
+                          `/expenses?groupId=${encodeURIComponent(group.id)}`
+                        )
+                      }
+                      style={{ flex: 1 }}
+                      variant="secondary"
+                    />
+                  </View>
                 ) : null}
 
-                <View style={{ gap: 10 }}>
-                  <AppText variant="heading">Totals</AppText>
-                  <GroupTotals compact groupId={group.id} />
-                </View>
+                {message ? (
+                  <Notice message={message.text} tone={message.tone} />
+                ) : null}
+
+                {showTotals ? (
+                  <View style={{ gap: 10 }}>
+                    <AppText variant="heading">Totals</AppText>
+                    <GroupTotals compact groupId={group.id} />
+                  </View>
+                ) : null}
 
                 <AppText variant="heading">Expenses</AppText>
               </>

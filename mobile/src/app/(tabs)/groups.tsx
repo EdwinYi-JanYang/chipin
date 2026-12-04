@@ -18,6 +18,7 @@ import { successData } from "@/lib/api-response"
 import { type CurrencyAmount, outstandingBalances } from "@/lib/balance"
 import { describeError } from "@/lib/errors"
 import { pluralize } from "@/lib/plural"
+import { useLargeText, useStackedRows } from "@/theme/layout"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
 
@@ -33,6 +34,65 @@ const GroupRow = ({
   onPress: () => void
 }) => {
   const memberCount = group.members?.length ?? 0
+  // A long balance next to a long name has no room on a narrow phone; it reads
+  // under the name instead of squeezing the name into two broken words.
+  const stacked = useStackedRows()
+
+  const balances =
+    net.length === 0 ? (
+      <AppText numberOfLines={1} tone="muted" variant="small">
+        Settled up
+      </AppText>
+    ) : (
+      <View
+        style={{
+          alignItems: stacked ? "flex-start" : "flex-end",
+          flexShrink: 1,
+          gap: 2,
+          maxWidth: stacked ? "100%" : "52%",
+        }}
+      >
+        {net.map((balance) => {
+          const owed = balance.amountMinor > 0
+          // Beside the name the label and the amount take one line each so the
+          // column stays narrow and the name reads whole; under the name they
+          // stay one sentence.
+          if (stacked) {
+            return (
+              <AppText key={balance.currency} variant="small">
+                <AppText tone="muted" variant="small">
+                  {owed ? "You are owed " : "You owe "}
+                </AppText>
+                <Money
+                  amountMinor={Math.abs(balance.amountMinor)}
+                  currency={balance.currency}
+                  tone={owed ? "owed" : "owe"}
+                  variant="small"
+                />
+              </AppText>
+            )
+          }
+
+          return (
+            <View
+              key={balance.currency}
+              style={{ alignItems: "flex-end", gap: 1 }}
+            >
+              <AppText numberOfLines={1} tone="muted" variant="caption">
+                {owed ? "You are owed" : "You owe"}
+              </AppText>
+              <Money
+                amountMinor={Math.abs(balance.amountMinor)}
+                currency={balance.currency}
+                tone={owed ? "owed" : "owe"}
+                variant="small"
+              />
+            </View>
+          )
+        })}
+        <ConvertedAmount converted={converted} />
+      </View>
+    )
 
   return (
     <Pressable
@@ -40,7 +100,7 @@ const GroupRow = ({
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => ({
-        alignItems: "center",
+        alignItems: stacked ? "flex-start" : "center",
         flexDirection: "row",
         gap: 12,
         minHeight: 64,
@@ -52,36 +112,16 @@ const GroupRow = ({
     >
       <GroupKindIcon kind={group.kind} />
       <View style={{ flex: 1, gap: 2 }}>
-        <AppText numberOfLines={1} variant="heading">
+        <AppText numberOfLines={stacked ? 2 : 1} variant="heading">
           {group.name}
           {group.archived_at ? " · archived" : ""}
         </AppText>
-        <AppText tone="muted" variant="caption">
+        <AppText numberOfLines={1} tone="muted" variant="caption">
           {pluralize(memberCount, "person", "people")}
         </AppText>
+        {stacked ? <View style={{ paddingTop: 2 }}>{balances}</View> : null}
       </View>
-      {net.length === 0 ? (
-        <AppText tone="muted" variant="small">
-          Settled up
-        </AppText>
-      ) : (
-        <View style={{ alignItems: "flex-end", gap: 2 }}>
-          {net.map((balance) => (
-            <AppText key={balance.currency} variant="small">
-              <AppText tone="muted" variant="small">
-                {balance.amountMinor > 0 ? "You are owed " : "You owe "}
-              </AppText>
-              <Money
-                amountMinor={Math.abs(balance.amountMinor)}
-                currency={balance.currency}
-                tone={balance.amountMinor > 0 ? "owed" : "owe"}
-                variant="small"
-              />
-            </AppText>
-          ))}
-          <ConvertedAmount converted={converted} />
-        </View>
-      )}
+      {stacked ? null : balances}
     </Pressable>
   )
 }
@@ -89,6 +129,9 @@ const GroupRow = ({
 export default function GroupsScreen() {
   const router = useRouter()
   const { colors } = useTheme()
+  // Two half-width buttons leave "Join a group" two words at the largest text
+  // size, so they stack instead.
+  const stackedActions = useLargeText()
   const [showArchived, setShowArchived] = useState(false)
   const groupsQuery = useGetV1Groups({ include_archived: true })
   const balancesQuery = useGetV1Balances()
@@ -116,16 +159,18 @@ export default function GroupsScreen() {
     >
       <ScreenHeader title="Groups" />
 
-      <View style={{ flexDirection: "row", gap: 10 }}>
+      <View
+        style={{ flexDirection: stackedActions ? "column" : "row", gap: 10 }}
+      >
         <Button
           label="New group"
           onPress={() => router.push("/group/new")}
-          style={{ flex: 1 }}
+          style={stackedActions ? undefined : { flex: 1 }}
         />
         <Button
           label="Join a group"
           onPress={() => router.push("/join")}
-          style={{ flex: 1 }}
+          style={stackedActions ? undefined : { flex: 1 }}
           variant="secondary"
         />
       </View>

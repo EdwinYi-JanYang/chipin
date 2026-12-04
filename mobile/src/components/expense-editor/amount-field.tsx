@@ -10,9 +10,10 @@ import { useTheme } from "@/theme/use-theme"
 const EXPRESSION_PATTERN = /[+\-*/()]/
 
 // Amounts accept arithmetic, and only the iOS numbers layout carries the
-// operators; Android offers no numeric keypad with them.
+// operators. Android opens the decimal pad, the keyboard someone types a price
+// with; an expression is still typed from a full keyboard.
 const AMOUNT_KEYBOARD =
-  Platform.OS === "ios" ? "numbers-and-punctuation" : "default"
+  Platform.OS === "ios" ? "numbers-and-punctuation" : "decimal-pad"
 
 export function AmountField({
   amount,
@@ -21,7 +22,9 @@ export function AmountField({
   itemized,
   itemizedTotalMinor,
   onAmountChange,
+  onBlur,
   onCurrencyChange,
+  onFocus,
 }: {
   amount: string
   currency: string
@@ -29,7 +32,9 @@ export function AmountField({
   itemized: boolean
   itemizedTotalMinor: number
   onAmountChange: (value: string) => void
+  onBlur?: () => void
   onCurrencyChange: (currency: string) => void
+  onFocus?: () => void
 }) {
   const { colors, fonts } = useTheme()
   const result = evaluateAmountExpression(amount, currency)
@@ -59,7 +64,9 @@ export function AmountField({
             autoCapitalize="none"
             autoCorrect={false}
             keyboardType={AMOUNT_KEYBOARD}
+            onBlur={onBlur}
             onChangeText={onAmountChange}
+            onFocus={onFocus}
             placeholder="0.00"
             placeholderTextColor={colors.muted}
             selectionColor={colors.accent}

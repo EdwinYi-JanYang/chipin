@@ -73,11 +73,14 @@ export function ExpenseRow({
     : ledger
       ? paymentLine(expense, meId)
       : expense.description.trim() || "Expense"
-  const group =
-    showGroup && expense.group_name !== "" ? ` · ${expense.group_name}` : ""
-  const detail = ledger
-    ? `${formatShortDate(expense.date)}${group}`
-    : `${payerLine(expense, meId)} · ${formatShortDate(expense.date)}${group}`
+  const group = showGroup && expense.group_name !== "" ? expense.group_name : ""
+  // The payer and the date are separate captions: joined by a dot they had to
+  // share one line, and a long payer cut the date in half on a narrow phone.
+  // Each takes two lines if it must, so a big-text phone wraps at a word rather
+  // than cutting one.
+  const details = ledger
+    ? [formatShortDate(expense.date)]
+    : [payerLine(expense, meId), formatShortDate(expense.date)]
   const icon = conversion ? "conversion" : ledger ? "payment" : expense.category
   const open = () => {
     if (conversion && expense.conversion_id) {
@@ -114,9 +117,26 @@ export function ExpenseRow({
         >
           {title}
         </AppText>
-        <AppText tone="muted" variant="caption">
-          {detail}
-        </AppText>
+        <View style={{ columnGap: 8, flexDirection: "row", flexWrap: "wrap" }}>
+          {details.map((detail) => (
+            <AppText
+              key={detail}
+              numberOfLines={2}
+              style={{ flexShrink: 1 }}
+              tone="muted"
+              variant="caption"
+            >
+              {detail}
+            </AppText>
+          ))}
+        </View>
+        {/* The group name gets its own line where the list is not already one
+            group, so a row never breaks at the "·" between them. */}
+        {group === "" ? null : (
+          <AppText numberOfLines={1} tone="muted" variant="caption">
+            {group}
+          </AppText>
+        )}
       </View>
       {effect === null && convertedAmount === null ? null : (
         <View style={{ alignItems: "flex-end", gap: 2 }}>

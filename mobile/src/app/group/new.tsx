@@ -334,13 +334,12 @@ export default function NewGroupScreen() {
           excludeIds={drafts.flatMap((draft) =>
             draft.type === "person" ? [draft.personId] : []
           )}
-          inputLabel="Search people to add to the group"
+          inputLabel="Search or add people"
           onCreate={addPlaceholder}
           onSelect={addPerson}
         />
         <AppText tone="muted" variant="caption">
-          You are always a member. New people become placeholders you can invite
-          later.
+          New people become placeholders you can invite later.
         </AppText>
       </View>
 

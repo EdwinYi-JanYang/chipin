@@ -1,0 +1,36 @@
+appId: app.chipin.mobile
+name: Tour - settle up and a friend
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: "Search expenses"
+    timeout: 60000
+
+- openLink: "chipin://settle-up?personId=${PERSON_AVERY}"
+- extendedWaitUntil:
+    visible: "Settle up"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 26-settle-up
+
+# The manual form, down to its date row.
+- tapOn: "Record a manual payment"
+- extendedWaitUntil:
+    visible: "From"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      text: "Record payment"
+    direction: DOWN
+    speed: 60
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: 27-settle-up-form
+
+- openLink: "chipin://friend/${PERSON_AVERY}"
+- extendedWaitUntil:
+    visible: "More actions"
+    timeout: 45000
+- waitForAnimationToEnd
+- takeScreenshot: 28-friend-detail

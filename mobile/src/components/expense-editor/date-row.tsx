@@ -3,14 +3,12 @@ import type { DateTimePickerEvent } from "@react-native-community/datetimepicker
 import DateTimePicker from "@react-native-community/datetimepicker"
 import { useState } from "react"
 import { Platform, Pressable, View } from "react-native"
-
+import { Chip } from "@/components/chip"
 import { AppText } from "@/components/text"
 import { formatDayLabel, parseISODate, todayISO } from "@/lib/date"
 import { offsetDateISO } from "@/lib/expense-editor-state"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
-
-import { Chip } from "./chip"
 
 export function DateRow({
   date,
@@ -23,6 +21,7 @@ export function DateRow({
   const [open, setOpen] = useState(false)
   const today = todayISO()
   const yesterday = offsetDateISO(-1)
+  const custom = date !== today && date !== yesterday
 
   const onPick = (event: DateTimePickerEvent, selected?: Date) => {
     if (Platform.OS === "android") {
@@ -52,21 +51,29 @@ export function DateRow({
         <Pressable
           accessibilityLabel="Pick a date"
           accessibilityRole="button"
+          accessibilityState={{ selected: custom }}
           onPress={() => setOpen((current) => !current)}
           style={({ pressed }) => ({
             alignItems: "center",
-            borderColor: colors.border,
+            backgroundColor: custom ? colors.accentSoft : colors.card,
+            borderColor: custom ? colors.accent : colors.border,
             borderRadius: radii.pill,
             borderWidth: 1,
             flexDirection: "row",
             gap: 6,
-            minHeight: 36,
+            minHeight: 44,
             opacity: pressed ? 0.6 : 1,
             paddingHorizontal: 12,
           })}
         >
-          <Ionicons color={colors.muted} name="calendar-outline" size={16} />
-          <AppText variant="small">{formatDayLabel(date)}</AppText>
+          <Ionicons
+            color={custom ? colors.accent : colors.muted}
+            name="calendar-outline"
+            size={16}
+          />
+          <AppText tone={custom ? "accent" : "muted"} variant="small">
+            {custom ? formatDayLabel(date) : "Pick a date"}
+          </AppText>
         </Pressable>
       </View>
       {open ? (

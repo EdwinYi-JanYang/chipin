@@ -3,13 +3,12 @@ import { useMemo, useState } from "react"
 import { Pressable, View } from "react-native"
 
 import { Avatar } from "@/components/avatar"
+import { Chip } from "@/components/chip"
 import { AppText } from "@/components/text"
 import { liveMembers } from "@/lib/expense-editor-state"
 import { displayName } from "@/lib/person"
 import { pluralize } from "@/lib/plural"
 import { useTheme } from "@/theme/use-theme"
-
-import { Chip } from "./chip"
 import { EditorSheet, SheetList, SheetRow, SheetSearch } from "./sheet"
 import type { EditorGroup, EditorPerson } from "./use-editor-data"
 
@@ -125,13 +124,13 @@ export function WithPicker({
           onPress={() => setOpen(true)}
           style={({ pressed }) => ({
             alignItems: "center",
+            backgroundColor: colors.card,
             borderColor: error ? colors.owe : colors.border,
             borderRadius: 999,
-            borderStyle: "dashed",
             borderWidth: 1,
             flexDirection: "row",
             gap: 6,
-            minHeight: 36,
+            minHeight: 44,
             opacity: pressed ? 0.6 : 1,
             paddingHorizontal: 12,
           })}

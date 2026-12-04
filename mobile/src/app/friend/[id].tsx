@@ -31,12 +31,14 @@ import { describeError } from "@/lib/errors"
 import { friendBalanceClaims, friendBalanceLines } from "@/lib/friend-balance"
 import { DEFAULT_CURRENCY } from "@/lib/money"
 import { shortName } from "@/lib/person"
+import { useStackedRows } from "@/theme/layout"
 import { useTheme } from "@/theme/use-theme"
 
 export default function FriendScreen() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const { colors } = useTheme()
+  const stacked = useStackedRows()
   const params = useLocalSearchParams<{ id: string }>()
   const personId = typeof params.id === "string" ? params.id : ""
 
@@ -188,7 +190,15 @@ export default function FriendScreen() {
 
       {person ? (
         <View style={{ gap: 10 }}>
-          <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
+          {/* The avatar lines up with the first line of the balance, so a claim
+              that wraps onto a second line does not push it into the middle. */}
+          <View
+            style={{
+              alignItems: stacked ? "flex-start" : "center",
+              flexDirection: "row",
+              gap: 12,
+            }}
+          >
             <Avatar
               id={person.id}
               isPlaceholder={person.is_placeholder}
@@ -297,20 +307,7 @@ export default function FriendScreen() {
             {expenses.map((expense, index) => (
               <View key={expense.id}>
                 {index > 0 ? <Divider /> : null}
-                <ExpenseRow expense={expense} meId={meId} />
-                {expense.group_name ? (
-                  <AppText
-                    style={{
-                      paddingBottom: 12,
-                      paddingHorizontal: 14,
-                      paddingTop: 0,
-                    }}
-                    tone="muted"
-                    variant="caption"
-                  >
-                    {expense.group_name}
-                  </AppText>
-                ) : null}
+                <ExpenseRow expense={expense} meId={meId} showGroup />
               </View>
             ))}
           </View>

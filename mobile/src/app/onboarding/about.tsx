@@ -1,15 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query"
 import { useLocalSearchParams } from "expo-router"
 import { useState } from "react"
-import { KeyboardAvoidingView, Platform, ScrollView, View } from "react-native"
+import { ScrollView, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import { Button } from "@/components/button"
 import { CurrencyPicker } from "@/components/currency-picker"
 import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
+import { useKeyboardHeight } from "@/components/keyboard"
+import { Notice } from "@/components/notice"
 import { FlowBack } from "@/components/onboarding/flow-back"
 import { useTarget } from "@/components/onboarding/target"
+import { contentColumn } from "@/components/screen"
 import { SkeletonList } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import { TextField } from "@/components/text-field"
@@ -41,19 +44,18 @@ export default function AboutScreen() {
   const meQuery = useGetV1Me()
   const me = successData(meQuery.data?.data)
   const target = useTarget()
+  const keyboardHeight = useKeyboardHeight()
 
   return (
     <SafeAreaView
       edges={["top", "left", "right"]}
       style={{ backgroundColor: colors.page, flex: 1 }}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={{ flex: 1 }}
-      >
+      <View style={{ flex: 1, paddingBottom: keyboardHeight }}>
         <ScrollView
-          automaticallyAdjustKeyboardInsets
           contentContainerStyle={{
+            ...contentColumn,
+            flexGrow: 1,
             gap: 20,
             paddingBottom: 32,
             paddingHorizontal: 20,
@@ -83,7 +85,7 @@ export default function AboutScreen() {
             />
           ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </SafeAreaView>
   )
 }
@@ -174,11 +176,7 @@ function AboutForm({
         </AppText>
       </View>
 
-      {notice ? (
-        <AppText role="alert" tone="owe" variant="small">
-          {notice}
-        </AppText>
-      ) : null}
+      {notice ? <Notice message={notice} tone="error" /> : null}
 
       <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
         <Button

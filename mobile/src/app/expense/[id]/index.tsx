@@ -9,7 +9,7 @@ import {
   ScrollView,
   View,
 } from "react-native"
-import { SafeAreaView } from "react-native-safe-area-context"
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { Divider } from "@/components/divider"
 import { EmptyState } from "@/components/empty-state"
@@ -24,6 +24,8 @@ import { ReceiptSection } from "@/components/expense-detail/receipt-section"
 import { RecurrenceSection } from "@/components/expense-detail/recurrence-section"
 import { DetailSection } from "@/components/expense-detail/section"
 import { SharesSection } from "@/components/expense-detail/shares-section"
+import { useKeyboardHeight } from "@/components/keyboard"
+import { ContentColumn } from "@/components/screen"
 import { SkeletonList } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import {
@@ -49,6 +51,8 @@ export default function ExpenseDetailScreen() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const { colors } = useTheme()
+  const insets = useSafeAreaInsets()
+  const keyboardHeight = useKeyboardHeight()
   const params = useLocalSearchParams<{ id: string }>()
   const expenseId = typeof params.id === "string" ? params.id : ""
 
@@ -237,144 +241,151 @@ export default function ExpenseDetailScreen() {
 
   return (
     <SafeAreaView
-      edges={["top", "left", "right", "bottom"]}
+      edges={["top", "left", "right"]}
       style={{ backgroundColor: colors.page, flex: 1 }}
     >
-      <View style={{ paddingHorizontal: 10, paddingTop: 2 }}>
-        <Pressable
-          accessible
-          accessibilityLabel="Back"
-          accessibilityRole="button"
-          hitSlop={8}
-          onPress={goBack}
-          style={({ pressed }) => ({
-            alignItems: "center",
-            height: 44,
-            justifyContent: "center",
-            opacity: pressed ? 0.6 : 1,
-            width: 44,
-          })}
+      <ContentColumn style={{ flex: 1 }}>
+        <View style={{ paddingHorizontal: 10, paddingTop: 2 }}>
+          <Pressable
+            accessible
+            accessibilityLabel="Back"
+            accessibilityRole="button"
+            hitSlop={8}
+            onPress={goBack}
+            style={({ pressed }) => ({
+              alignItems: "center",
+              height: 44,
+              justifyContent: "center",
+              opacity: pressed ? 0.6 : 1,
+              width: 44,
+            })}
+          >
+            <Ionicons color={colors.ink} name="chevron-back" size={26} />
+          </Pressable>
+        </View>
+
+        <ScrollView
+          automaticallyAdjustKeyboardInsets
+          contentContainerStyle={{
+            gap: 24,
+            // Clears the Edit/Duplicate/Delete bar, which carries its own
+            // bottom inset, so the last split row scrolls fully into view.
+            paddingBottom: 40,
+            paddingHorizontal: 20,
+            paddingTop: 2,
+          }}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl
+              colors={[colors.accent]}
+              onRefresh={() => void refresh()}
+              refreshing={refreshing}
+              tintColor={colors.accent}
+            />
+          }
         >
-          <Ionicons color={colors.ink} name="chevron-back" size={26} />
-        </Pressable>
-      </View>
+          {loading ? <SkeletonList rows={2} /> : null}
 
-      <ScrollView
-        automaticallyAdjustKeyboardInsets
-        contentContainerStyle={{
-          gap: 24,
-          paddingBottom: 28,
-          paddingHorizontal: 20,
-          paddingTop: 2,
-        }}
-        keyboardShouldPersistTaps="handled"
-        refreshControl={
-          <RefreshControl
-            colors={[colors.accent]}
-            onRefresh={() => void refresh()}
-            refreshing={refreshing}
-            tintColor={colors.accent}
-          />
-        }
-      >
-        {loading ? <SkeletonList rows={2} /> : null}
+          {!loading && !expense && error ? (
+            <ErrorNotice
+              message={describeError(error)}
+              onRetry={() => void refresh()}
+            />
+          ) : null}
 
-        {!loading && !expense && error ? (
-          <ErrorNotice
-            message={describeError(error)}
-            onRetry={() => void refresh()}
-          />
-        ) : null}
+          {!loading && !expense && !error ? (
+            <EmptyState
+              actionLabel="Go back"
+              body="It may have been removed, or you no longer have access."
+              onAction={goBack}
+              title="Expense not found."
+            />
+          ) : null}
 
-        {!loading && !expense && !error ? (
-          <EmptyState
-            actionLabel="Go back"
-            body="It may have been removed, or you no longer have access."
-            onAction={goBack}
-            title="Expense not found."
-          />
-        ) : null}
+          {expense ? (
+            <>
+              <ExpenseSummary
+                expense={expense}
+                meId={meId}
+                onRestore={() => void restore(expense.id)}
+                restoring={restoreExpense.isPending}
+                viaAgent={createdViaAgent(activities)}
+              />
+              <PayersSection expense={expense} meId={meId} />
+              <SharesSection expense={expense} meId={meId} />
+              {expense.split_method === "itemized" ? (
+                <ItemsSection expense={expense} meId={meId} />
+              ) : null}
+              {expense.notes.trim() !== "" ? (
+                <DetailSection title="Notes">
+                  <AppText variant="small">{expense.notes}</AppText>
+                </DetailSection>
+              ) : null}
+              {expense.receipt_url ? (
+                <ReceiptSection expense={expense} />
+              ) : null}
+              {expense.repeat !== "none" ? (
+                <RecurrenceSection
+                  expense={expense}
+                  nextDate={schedule?.next_date ?? null}
+                  onStop={() => {
+                    if (expense.recurring_schedule_id) {
+                      confirmStop(expense.recurring_schedule_id)
+                    }
+                  }}
+                  stopping={stopRecurring.isPending}
+                />
+              ) : null}
+
+              <Divider />
+
+              <CommentsSection
+                comments={comments}
+                meId={meId}
+                onAdd={submitComment}
+                onDelete={confirmDeleteComment}
+              />
+
+              <HistorySection activities={activities} meId={meId} />
+            </>
+          ) : null}
+        </ScrollView>
 
         {expense ? (
-          <>
-            <ExpenseSummary
-              expense={expense}
-              meId={meId}
+          <View
+            style={{
+              borderTopColor: colors.border,
+              borderTopWidth: 1,
+              paddingBottom: keyboardHeight > 0 ? 12 : insets.bottom,
+              paddingHorizontal: 20,
+              paddingTop: 12,
+            }}
+          >
+            <ExpenseActions
+              canDuplicate={expense.kind !== "payment"}
+              deleted={expense.deleted_at !== null}
+              deleting={removeExpense.isPending}
+              onDelete={() => confirmDelete(expense.id)}
+              onDuplicate={() =>
+                router.push(
+                  `/expense/new?duplicateOf=${encodeURIComponent(expense.id)}`
+                )
+              }
+              onEdit={() => {
+                if (expense.kind === "payment") {
+                  router.push(
+                    `/settle-up?paymentId=${encodeURIComponent(expense.id)}`
+                  )
+                  return
+                }
+                router.push(`/expense/${expense.id}/edit`)
+              }}
               onRestore={() => void restore(expense.id)}
               restoring={restoreExpense.isPending}
-              viaAgent={createdViaAgent(activities)}
             />
-            <PayersSection expense={expense} meId={meId} />
-            <SharesSection expense={expense} meId={meId} />
-            {expense.split_method === "itemized" ? (
-              <ItemsSection expense={expense} meId={meId} />
-            ) : null}
-            {expense.notes.trim() !== "" ? (
-              <DetailSection title="Notes">
-                <AppText variant="small">{expense.notes}</AppText>
-              </DetailSection>
-            ) : null}
-            {expense.receipt_url ? <ReceiptSection expense={expense} /> : null}
-            {expense.repeat !== "none" ? (
-              <RecurrenceSection
-                expense={expense}
-                nextDate={schedule?.next_date ?? null}
-                onStop={() => {
-                  if (expense.recurring_schedule_id) {
-                    confirmStop(expense.recurring_schedule_id)
-                  }
-                }}
-                stopping={stopRecurring.isPending}
-              />
-            ) : null}
-
-            <Divider />
-
-            <CommentsSection
-              comments={comments}
-              meId={meId}
-              onAdd={submitComment}
-              onDelete={confirmDeleteComment}
-            />
-
-            <HistorySection activities={activities} meId={meId} />
-          </>
+          </View>
         ) : null}
-      </ScrollView>
-
-      {expense ? (
-        <View
-          style={{
-            borderTopColor: colors.border,
-            borderTopWidth: 1,
-            paddingHorizontal: 20,
-            paddingTop: 12,
-          }}
-        >
-          <ExpenseActions
-            canDuplicate={expense.kind !== "payment"}
-            deleted={expense.deleted_at !== null}
-            deleting={removeExpense.isPending}
-            onDelete={() => confirmDelete(expense.id)}
-            onDuplicate={() =>
-              router.push(
-                `/expense/new?duplicateOf=${encodeURIComponent(expense.id)}`
-              )
-            }
-            onEdit={() => {
-              if (expense.kind === "payment") {
-                router.push(
-                  `/settle-up?paymentId=${encodeURIComponent(expense.id)}`
-                )
-                return
-              }
-              router.push(`/expense/${expense.id}/edit`)
-            }}
-            onRestore={() => void restore(expense.id)}
-            restoring={restoreExpense.isPending}
-          />
-        </View>
-      ) : null}
+      </ContentColumn>
     </SafeAreaView>
   )
 }

@@ -81,7 +81,12 @@ export function GroupTotals({
 
   return (
     <View style={{ gap: 12 }}>
-      <Segmented onChange={setPreset} options={TOTALS_PRESETS} value={preset} />
+      <Segmented
+        equal
+        onChange={setPreset}
+        options={TOTALS_PRESETS}
+        value={preset}
+      />
 
       {isLoading ? <SkeletonList rows={1} /> : null}
 
@@ -101,6 +106,7 @@ export function GroupTotals({
                 <Money
                   amountMinor={total.amountMinor}
                   currency={total.currency}
+                  tone="ink"
                   variant="small"
                 />
               </AppText>
@@ -110,6 +116,7 @@ export function GroupTotals({
             <Money
               amountMinor={insights?.my_share_minor ?? 0}
               currency={currency}
+              tone="ink"
               variant="small"
             />
           </AppText>

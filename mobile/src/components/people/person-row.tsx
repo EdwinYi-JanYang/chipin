@@ -9,6 +9,8 @@ import type {
   Person,
 } from "@/generated/api/model"
 
+import { useStackedRows } from "@/theme/layout"
+
 import { BalanceLabel } from "./balance-label"
 
 export function PersonRow({
@@ -24,13 +26,42 @@ export function PersonRow({
   onPress: () => void
   person: Person
 }) {
+  const stacked = useStackedRows()
+
+  const amounts = (
+    <View
+      style={{
+        alignItems: stacked ? "flex-start" : "flex-end",
+        flexShrink: 1,
+        gap: 2,
+        maxWidth: stacked ? "100%" : "52%",
+      }}
+    >
+      {balances.length === 0 ? (
+        <AppText numberOfLines={1} tone="muted" variant="small">
+          settled up
+        </AppText>
+      ) : (
+        balances.map((balance) => (
+          <BalanceLabel
+            amountMinor={balance.amount_minor}
+            currency={balance.currency}
+            key={balance.currency}
+            twoLine={!stacked}
+          />
+        ))
+      )}
+      <ConvertedAmount converted={converted} />
+    </View>
+  )
+
   return (
     <Pressable
       accessibilityHint="Opens this person"
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => ({
-        alignItems: "center",
+        alignItems: stacked ? "flex-start" : "center",
         flexDirection: "row",
         gap: 12,
         opacity: pressed ? 0.65 : 1,
@@ -45,29 +76,15 @@ export function PersonRow({
         name={person.name}
       />
       <View style={{ flex: 1, gap: 3 }}>
-        <AppText numberOfLines={1} variant="heading">
+        <AppText numberOfLines={stacked ? 2 : 1} variant="heading">
           {person.name.trim() || "Someone"}
         </AppText>
         <AppText numberOfLines={1} tone="muted" variant="caption">
           {email ?? "Not signed up yet"}
         </AppText>
+        {stacked ? <View style={{ paddingTop: 2 }}>{amounts}</View> : null}
       </View>
-      <View style={{ alignItems: "flex-end", flexShrink: 0, gap: 2 }}>
-        {balances.length === 0 ? (
-          <AppText tone="muted" variant="small">
-            settled up
-          </AppText>
-        ) : (
-          balances.map((balance) => (
-            <BalanceLabel
-              amountMinor={balance.amount_minor}
-              currency={balance.currency}
-              key={balance.currency}
-            />
-          ))
-        )}
-        <ConvertedAmount converted={converted} />
-      </View>
+      {stacked ? null : amounts}
     </Pressable>
   )
 }
