@@ -170,9 +170,12 @@ set_appearance() {
 }
 
 # Environment every flow can read. Flows never hard-code a port or a token.
+# API_URL is the harness API as this shell sees it, for the flow scripts that
+# act the way an agent would.
 flow_env=(
 	-e "PLATFORM=$PLATFORM"
 	-e "SERVER_URL=$SERVER_URL"
+	-e "API_URL=$E2E_API_URL"
 )
 
 if [ -n "${E2E_MOBILE_FLOWS:-}" ]; then
@@ -293,6 +296,15 @@ for flow in "${flows[@]}"; do
 	fi
 	if [ -n "$PASTE_TOKEN" ]; then
 		extra_env+=(-e "PASTE_TOKEN=$PASTE_TOKEN")
+	fi
+	if [ -n "${USER_CODE:-}" ]; then
+		extra_env+=(-e "USER_CODE=$USER_CODE")
+	fi
+	if [ -n "${DEVICE_CODE:-}" ]; then
+		extra_env+=(-e "DEVICE_CODE=$DEVICE_CODE")
+	fi
+	if [ -n "${CLIENT_ID:-}" ]; then
+		extra_env+=(-e "CLIENT_ID=$CLIENT_ID")
 	fi
 
 	if [ "$PLATFORM" = android ]; then
