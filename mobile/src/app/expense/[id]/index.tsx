@@ -1,14 +1,7 @@
-import { Ionicons } from "@expo/vector-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { useState } from "react"
-import {
-  Alert,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  View,
-} from "react-native"
+import { Alert, ScrollView, View } from "react-native"
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { Divider } from "@/components/divider"
@@ -24,6 +17,7 @@ import { ReceiptSection } from "@/components/expense-detail/receipt-section"
 import { RecurrenceSection } from "@/components/expense-detail/recurrence-section"
 import { DetailSection } from "@/components/expense-detail/section"
 import { SharesSection } from "@/components/expense-detail/shares-section"
+import { ScreenHeader } from "@/components/header"
 import { useKeyboardHeight } from "@/components/keyboard"
 import { ContentColumn } from "@/components/screen"
 import { SkeletonList } from "@/components/skeleton"
@@ -45,6 +39,8 @@ import type { CommentBody } from "@/generated/api/model"
 import { successData } from "@/lib/api-response"
 import { describeError } from "@/lib/errors"
 import { createdViaAgent } from "@/lib/expense-detail"
+import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useTheme } from "@/theme/use-theme"
 
 export default function ExpenseDetailScreen() {
@@ -56,11 +52,18 @@ export default function ExpenseDetailScreen() {
   const params = useLocalSearchParams<{ id: string }>()
   const expenseId = typeof params.id === "string" ? params.id : ""
 
-  const meQuery = useGetV1Me()
-  const expenseQuery = useGetV1ExpensesByExpenseId(expenseId)
-  const commentsQuery = useGetV1ExpensesByExpenseIdComments(expenseId)
-  const historyQuery = useGetV1ExpensesByExpenseIdHistory(expenseId)
-  const recurringQuery = useGetV1Recurring()
+  const subscribed = useScreenSubscribed()
+  const meQuery = useGetV1Me({ query: { subscribed } })
+  const expenseQuery = useGetV1ExpensesByExpenseId(expenseId, {
+    query: { subscribed },
+  })
+  const commentsQuery = useGetV1ExpensesByExpenseIdComments(expenseId, {
+    query: { subscribed },
+  })
+  const historyQuery = useGetV1ExpensesByExpenseIdHistory(expenseId, {
+    query: { subscribed },
+  })
+  const recurringQuery = useGetV1Recurring({ query: { subscribed } })
 
   const addComment = usePostV1ExpensesByExpenseIdComments()
   const removeComment = useDeleteV1ExpensesByExpenseIdCommentsByCommentId()
@@ -69,7 +72,6 @@ export default function ExpenseDetailScreen() {
   const stopRecurring = useDeleteV1RecurringByScheduleId()
 
   const [pendingComments, setPendingComments] = useState<CommentBody[]>([])
-  const [refreshing, setRefreshing] = useState(false)
 
   const me = successData(meQuery.data?.data)
   const meId = me?.id ?? ""
@@ -83,20 +85,13 @@ export default function ExpenseDetailScreen() {
   const error = expenseQuery.error ?? meQuery.error
   const loading = expenseQuery.isLoading || meQuery.isLoading
 
-  const refresh = async () => {
-    setRefreshing(true)
-    try {
-      await Promise.all([
-        expenseQuery.refetch(),
-        commentsQuery.refetch(),
-        historyQuery.refetch(),
-        recurringQuery.refetch(),
-        meQuery.refetch(),
-      ])
-    } finally {
-      setRefreshing(false)
-    }
-  }
+  const refresh = usePullToRefresh([
+    expenseQuery.refetch,
+    commentsQuery.refetch,
+    historyQuery.refetch,
+    recurringQuery.refetch,
+    meQuery.refetch,
+  ])
 
   const goBack = () => {
     if (router.canGoBack()) {
@@ -245,23 +240,8 @@ export default function ExpenseDetailScreen() {
       style={{ backgroundColor: colors.page, flex: 1 }}
     >
       <ContentColumn style={{ flex: 1 }}>
-        <View style={{ paddingHorizontal: 10, paddingTop: 2 }}>
-          <Pressable
-            accessible
-            accessibilityLabel="Back"
-            accessibilityRole="button"
-            hitSlop={8}
-            onPress={goBack}
-            style={({ pressed }) => ({
-              alignItems: "center",
-              height: 44,
-              justifyContent: "center",
-              opacity: pressed ? 0.6 : 1,
-              width: 44,
-            })}
-          >
-            <Ionicons color={colors.ink} name="chevron-back" size={26} />
-          </Pressable>
+        <View style={{ paddingHorizontal: 20, paddingTop: 8 }}>
+          <ScreenHeader onBack={goBack} />
         </View>
 
         <ScrollView
@@ -275,21 +255,14 @@ export default function ExpenseDetailScreen() {
             paddingTop: 2,
           }}
           keyboardShouldPersistTaps="handled"
-          refreshControl={
-            <RefreshControl
-              colors={[colors.accent]}
-              onRefresh={() => void refresh()}
-              refreshing={refreshing}
-              tintColor={colors.accent}
-            />
-          }
+          refreshControl={refresh.control}
         >
           {loading ? <SkeletonList rows={2} /> : null}
 
           {!loading && !expense && error ? (
             <ErrorNotice
               message={describeError(error)}
-              onRetry={() => void refresh()}
+              onRetry={refresh.retry}
             />
           ) : null}
 

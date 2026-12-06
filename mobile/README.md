@@ -7,6 +7,7 @@ app remembers the address. It covers the same product as the web app in `web/`.
 - Expo SDK 58 (React Native 0.88) with Expo Router and TypeScript
 - TanStack Query for data
 - Orval generates the typed API client from `../api/openapi/openapi.json`
+- `expo-network` reports the online state the queries refetch on
 - Money is integer minor units plus an ISO 4217 currency code, never a float
 
 ## Features
@@ -551,6 +552,64 @@ Nothing carries a name, an email address, an amount, a note or a receipt.
 renews a local-bypass session from an `Authorization` response header, and
 clears the session on a 401. Do not edit the generated files.
 
+## Data freshness and pull to refresh
+
+`src/api/query-environment.ts` tells TanStack Query what only a phone knows: `onlineManager`
+follows `expo-network` and `focusManager` follows the `AppState` "change" event, so
+reconnecting or coming back to the app refetches what went stale
+([React Native guide](https://tanstack.com/query/latest/docs/framework/react/react-native)).
+It starts once, from the root layout.
+
+Every query a screen starts passes `subscribed: useScreenSubscribed()`, so a hidden screen keeps
+its data but stops fetching, and subscribing again when the screen is in front refetches it when
+stale. Queries in a navigator layout (the tab bar's unread count) and queries outside a navigator
+screen (the root layout's session bootstrap) keep their options.
+
+A pull to refresh runs through `usePullToRefresh` (`src/lib/use-pull-to-refresh.tsx`), which
+hands back two things: `control`, the screen's finished `<RefreshControl>` for `Screen`'s
+`refresh` or a list's `refreshControl`, and `retry`, the same refetches without the pull. The
+spinner appears only for a pull, never for a background refetch or a **Retry** on an error notice.
+
+The control is keyed by the screen's count of focus gains, so a screen that comes back in front gets
+a new native control: iOS keeps a `UIRefreshControl` that was mid-animation when its screen left
+the window and never receives the prop that would end it, and mounting a fresh one detaches the
+old control, which stops its animation. The fresh control mounts with the current refreshing value,
+so a pull whose refetches settle while the screen is hidden is covered too.
+
+## Sheets and native presentations
+
+Every bottom sheet is a `BottomSheetModal` (`src/components/bottom-sheet-modal.tsx`), which
+keeps its own timings and reduce-motion decision: the `Modal` is transparent with no animation of
+its own, the backdrop fades where it is while the panel slides up from the bottom edge, 250ms eased
+out on the way in and 200ms eased in on the way out, and with reduce motion enabled only the
+opacity moves. The dimming layer itself takes no touches; the backdrop button, labelled with
+`backdropLabel` (**Close** by default), fills only the space above the panel, so a tap on the
+dimmed area closes the sheet instead of landing under the panel. A sheet hands that component its
+panel as children and keeps its own styles, keyboard padding and safe-area handling, and its
+`visible={false}` keeps the modal mounted until the exit animation ends. While it leaves, the
+sheet takes no touches, so a tap that lands on it reaches the screen behind. Do not set
+`animationType` on a sheet: `Modal`'s own slide drags the backdrop along with the panel.
+
+iOS presents one view controller at a time, so a second native presentation — an alert, the share
+sheet, another `Modal` — started while a `Modal` is still dismissing is dropped.
+`src/lib/sheet-presses.ts` holds what a sheet row does about it: `createSheetPresses` holds the
+pressed row's action and runs it once the sheet is gone. On iOS that moment is `Modal.onDismiss`,
+which fires only after the dismissal finished
+([Modal](https://reactnative.dev/docs/modal#ondismiss)); on every other platform it is the end of
+the exit animation, because no such callback comes. `BottomSheetModal` owns one instance and gives
+its rows `useSheetAction()`, which closes the sheet and then runs the action, and the first row
+pressed wins: later presses are ignored until the sheet opens again. Every row that closes the
+sheet to open something runs through it: the group menu (`ActionSheet`) and the friend page's
+`Sheet` for **Add expense**, **Convert direct balance**, **Remind**, **Edit details** and
+**Remove friend**. The first two only push, but to a modal route (`/expense/new`, `/convert`),
+which presents a view controller of its own, so the push waits for the dismissal like an alert does.
+
+A `Modal` declared inside another `Modal` instead presents from the inner one's own view
+controller: React Native 0.88.1 walks up the view hierarchy to the nearest one
+(`RCTModalHostViewComponentView.mm:158`). That is why the approve-a-device sheet keeps its QR
+scanner among its children rather than next to the sheet, where the scanner would be presented
+from the screen's view controller while it already presents the sheet.
+
 ## Layout
 
 ```
@@ -563,6 +622,22 @@ src/lib/                 money, server URL, dates, people, activity copy
 src/session/             SecureStore state, discovery, PKCE, sign-in actions
 src/theme/               receipt-paper palette and typography
 ```
+
+## Shared chrome
+
+One component per piece of chrome, so a screen never draws its own:
+
+- **`ScreenHeader`** (`src/components/header.tsx`) is every screen's title row. It is 44dp tall
+  whatever it holds, so the content under a tab's title starts at the same height on every tab. A
+  pushed screen puts the back chevron before the title, and its subtitle lines up under the title
+  text rather than under the chevron.
+- **`HeaderAction`** (`src/components/header-action.tsx`) is the action on the right of that row:
+  an ink Ionicons at 24pt in a 44dp target, the `ellipsis-horizontal` menu included, or the text
+  form a modal form's **Cancel** takes.
+- **`SectionLabel`** (`src/components/section-label.tsx`) is the label above a section: muted, the
+  `small` face, sentence case, 8dp above what it names.
+- **`TextLink`** (`src/components/text-link.tsx`) is a quiet text button for a list's
+  show-and-hide line ("Show 3 settled friends"): muted, no underline, a full 44dp target.
 
 ## Checks
 

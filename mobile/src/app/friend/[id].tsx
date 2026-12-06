@@ -1,10 +1,12 @@
 import { Ionicons } from "@expo/vector-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import { useLocalSearchParams, useRouter } from "expo-router"
+import type { ComponentProps } from "react"
 import { useState } from "react"
 import { Alert, Pressable, View } from "react-native"
 
 import { Avatar } from "@/components/avatar"
+import { useSheetAction } from "@/components/bottom-sheet-modal"
 import { Button } from "@/components/button"
 import { ConvertedAmount } from "@/components/conversion/converted-amount"
 import { Divider } from "@/components/divider"
@@ -12,10 +14,12 @@ import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
 import { ExpenseRow } from "@/components/expense-row"
 import { ScreenHeader } from "@/components/header"
+import { HeaderAction } from "@/components/header-action"
 import { Money } from "@/components/money"
 import { FriendFormSheet } from "@/components/people/friend-form-sheet"
 import { Sheet } from "@/components/people/sheet"
 import { Screen } from "@/components/screen"
+import { SectionLabel } from "@/components/section-label"
 import { SkeletonList } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import {
@@ -31,20 +35,27 @@ import { describeError } from "@/lib/errors"
 import { friendBalanceClaims, friendBalanceLines } from "@/lib/friend-balance"
 import { DEFAULT_CURRENCY } from "@/lib/money"
 import { shortName } from "@/lib/person"
+import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useStackedRows } from "@/theme/layout"
 import { useTheme } from "@/theme/use-theme"
 
 export default function FriendScreen() {
   const router = useRouter()
   const queryClient = useQueryClient()
-  const { colors } = useTheme()
   const stacked = useStackedRows()
   const params = useLocalSearchParams<{ id: string }>()
   const personId = typeof params.id === "string" ? params.id : ""
 
-  const meQuery = useGetV1Me()
-  const balanceQuery = useGetV1FriendsByPersonIdBalance(personId)
-  const expensesQuery = useGetV1Expenses({ person_id: personId, limit: "50" })
+  const subscribed = useScreenSubscribed()
+  const meQuery = useGetV1Me({ query: { subscribed } })
+  const balanceQuery = useGetV1FriendsByPersonIdBalance(personId, {
+    query: { subscribed },
+  })
+  const expensesQuery = useGetV1Expenses(
+    { limit: "50", person_id: personId },
+    { query: { subscribed } }
+  )
   const remindMutation = usePostV1Reminders()
   const deleteFriend = useDeleteV1FriendsByPersonId()
 
@@ -57,6 +68,8 @@ export default function FriendScreen() {
   const expenses = successData(expensesQuery.data?.data)?.expenses ?? []
   const error = balanceQuery.error ?? expensesQuery.error
 
+  const closeMore = () => setMoreOpen(false)
+
   const close = () => {
     if (router.canGoBack()) {
       router.back()
@@ -65,13 +78,11 @@ export default function FriendScreen() {
     router.replace("/(tabs)/friends")
   }
 
-  const refresh = () => {
-    void Promise.all([
-      balanceQuery.refetch(),
-      expensesQuery.refetch(),
-      meQuery.refetch(),
-    ])
-  }
+  const refresh = usePullToRefresh([
+    balanceQuery.refetch,
+    expensesQuery.refetch,
+    meQuery.refetch,
+  ])
 
   const remind = async () => {
     if (!body) {
@@ -129,7 +140,7 @@ export default function FriendScreen() {
           actionLabel="Back to friends"
           body="You may have removed them, or they are not in your friends list."
           onAction={close}
-          title="Friend not found"
+          title="Friend not found."
         />
       </Screen>
     )
@@ -146,37 +157,16 @@ export default function FriendScreen() {
   const settled = claims.length === 0
 
   return (
-    <Screen
-      onRefresh={refresh}
-      refreshing={
-        balanceQuery.isFetching ||
-        expensesQuery.isFetching ||
-        meQuery.isFetching
-      }
-    >
+    <Screen refresh={refresh}>
       <ScreenHeader
         onBack={close}
         right={
           person ? (
-            <Pressable
+            <HeaderAction
               accessibilityLabel="More actions"
-              accessibilityRole="button"
-              hitSlop={8}
+              name="ellipsis-horizontal"
               onPress={() => setMoreOpen(true)}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                height: 44,
-                justifyContent: "center",
-                opacity: pressed ? 0.6 : 1,
-                width: 44,
-              })}
-            >
-              <Ionicons
-                color={colors.ink}
-                name="ellipsis-horizontal"
-                size={22}
-              />
-            </Pressable>
+            />
           ) : undefined
         }
         title={person?.name ?? "Friend"}
@@ -185,7 +175,7 @@ export default function FriendScreen() {
       {balanceQuery.isLoading ? <SkeletonList rows={3} /> : null}
 
       {error ? (
-        <ErrorNotice message={describeError(error)} onRetry={refresh} />
+        <ErrorNotice message={describeError(error)} onRetry={refresh.retry} />
       ) : null}
 
       {person ? (
@@ -279,8 +269,8 @@ export default function FriendScreen() {
         </View>
       ) : null}
 
-      <View style={{ gap: 10 }}>
-        <AppText variant="heading">Expenses</AppText>
+      <View>
+        <SectionLabel>Expenses</SectionLabel>
         {expensesQuery.isLoading ? <SkeletonList rows={2} /> : null}
         {!expensesQuery.isLoading && expenses.length === 0 ? (
           <EmptyState
@@ -294,168 +284,66 @@ export default function FriendScreen() {
             }
           />
         ) : null}
-        {expenses.length > 0 ? (
-          <View
-            style={{
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-              borderRadius: 12,
-              borderWidth: 1,
-              overflow: "hidden",
-            }}
-          >
-            {expenses.map((expense, index) => (
-              <View key={expense.id}>
-                {index > 0 ? <Divider /> : null}
-                <ExpenseRow expense={expense} meId={meId} showGroup />
-              </View>
-            ))}
+        {expenses.map((expense, index) => (
+          <View key={expense.id}>
+            {index > 0 ? <Divider /> : null}
+            <ExpenseRow expense={expense} meId={meId} showGroup />
           </View>
-        ) : null}
+        ))}
       </View>
 
       {person ? (
         <>
-          <Sheet
-            onClose={() => setMoreOpen(false)}
-            title={person.name}
-            visible={moreOpen}
-          >
+          <Sheet onClose={closeMore} title={person.name} visible={moreOpen}>
             {person.is_deleted ? null : (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setMoreOpen(false)
+              <FriendSheetRow
+                icon="add-circle-outline"
+                label={
+                  firstName ? `Add expense with ${firstName}` : "Add expense"
+                }
+                onPress={() =>
                   router.push({
                     pathname: "/expense/new",
                     params: { friendId: person.id },
                   })
-                }}
-                style={({ pressed }) => ({
-                  alignItems: "center",
-                  borderBottomColor: colors.border,
-                  borderBottomWidth: 1,
-                  flexDirection: "row",
-                  gap: 12,
-                  minHeight: 52,
-                  opacity: pressed ? 0.6 : 1,
-                })}
-              >
-                <Ionicons
-                  color={colors.muted}
-                  name="add-circle-outline"
-                  size={20}
-                />
-                <AppText style={{ flex: 1 }}>
-                  {firstName ? `Add expense with ${firstName}` : "Add expense"}
-                </AppText>
-              </Pressable>
+                }
+              />
             )}
             {canConvertDirect ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setMoreOpen(false)
+              <FriendSheetRow
+                icon="swap-horizontal-outline"
+                label="Convert direct balance to one currency"
+                onPress={() =>
                   router.push({
                     pathname: "/convert",
                     params: { personId: person.id },
                   })
-                }}
-                style={({ pressed }) => ({
-                  alignItems: "center",
-                  borderBottomColor: colors.border,
-                  borderBottomWidth: 1,
-                  flexDirection: "row",
-                  gap: 12,
-                  minHeight: 52,
-                  opacity: pressed ? 0.6 : 1,
-                })}
-              >
-                <Ionicons
-                  color={colors.muted}
-                  name="swap-horizontal-outline"
-                  size={20}
-                />
-                <AppText style={{ flex: 1 }}>
-                  Convert direct balance to one currency
-                </AppText>
-              </Pressable>
+                }
+              />
             ) : null}
             {person.is_deleted ? null : (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ disabled: remindMutation.isPending }}
+              <FriendSheetRow
                 disabled={remindMutation.isPending}
-                onPress={() => {
-                  setMoreOpen(false)
-                  void remind()
-                }}
-                style={({ pressed }) => ({
-                  alignItems: "center",
-                  borderBottomColor: colors.border,
-                  borderBottomWidth: 1,
-                  flexDirection: "row",
-                  gap: 12,
-                  minHeight: 52,
-                  opacity: remindMutation.isPending ? 0.5 : pressed ? 0.6 : 1,
-                })}
-              >
-                <Ionicons
-                  color={colors.muted}
-                  name="notifications-outline"
-                  size={20}
-                />
-                <AppText style={{ flex: 1 }}>
-                  {remindMutation.isPending ? "Sending..." : "Remind"}
-                </AppText>
-              </Pressable>
+                icon="notifications-outline"
+                label={remindMutation.isPending ? "Sending…" : "Remind"}
+                onPress={() => void remind()}
+              />
             )}
             {person.is_placeholder ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  setMoreOpen(false)
-                  setEditOpen(true)
-                }}
-                style={({ pressed }) => ({
-                  alignItems: "center",
-                  borderBottomColor: colors.border,
-                  borderBottomWidth: 1,
-                  flexDirection: "row",
-                  gap: 12,
-                  minHeight: 52,
-                  opacity: pressed ? 0.6 : 1,
-                })}
-              >
-                <Ionicons
-                  color={colors.muted}
-                  name="create-outline"
-                  size={20}
-                />
-                <AppText style={{ flex: 1 }}>Edit details</AppText>
-              </Pressable>
+              <FriendSheetRow
+                icon="create-outline"
+                label="Edit details"
+                onPress={() => setEditOpen(true)}
+              />
             ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: deleteFriend.isPending }}
+            <FriendSheetRow
+              destructive
               disabled={deleteFriend.isPending}
-              onPress={() => {
-                setMoreOpen(false)
-                confirmRemove()
-              }}
-              style={({ pressed }) => ({
-                alignItems: "center",
-                flexDirection: "row",
-                gap: 12,
-                minHeight: 52,
-                opacity: deleteFriend.isPending ? 0.5 : pressed ? 0.6 : 1,
-              })}
-            >
-              <Ionicons color={colors.owe} name="trash-outline" size={20} />
-              <AppText style={{ flex: 1 }} tone="owe">
-                Remove friend
-              </AppText>
-            </Pressable>
+              icon="trash-outline"
+              label="Remove friend"
+              last
+              onPress={confirmRemove}
+            />
           </Sheet>
 
           <FriendFormSheet
@@ -466,5 +354,51 @@ export default function FriendScreen() {
         </>
       ) : null}
     </Screen>
+  )
+}
+
+function FriendSheetRow({
+  destructive = false,
+  disabled = false,
+  icon,
+  label,
+  last = false,
+  onPress,
+}: {
+  destructive?: boolean
+  disabled?: boolean
+  icon: ComponentProps<typeof Ionicons>["name"]
+  label: string
+  last?: boolean
+  onPress: () => void
+}) {
+  const { colors } = useTheme()
+  const runInSheet = useSheetAction()
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={() => runInSheet(onPress)}
+      style={({ pressed }) => ({
+        alignItems: "center",
+        borderBottomColor: colors.border,
+        borderBottomWidth: last ? 0 : 1,
+        flexDirection: "row",
+        gap: 12,
+        minHeight: 52,
+        opacity: disabled ? 0.5 : pressed ? 0.6 : 1,
+      })}
+    >
+      <Ionicons
+        color={destructive ? colors.owe : colors.muted}
+        name={icon}
+        size={20}
+      />
+      <AppText style={{ flex: 1 }} tone={destructive ? "owe" : undefined}>
+        {label}
+      </AppText>
+    </Pressable>
   )
 }

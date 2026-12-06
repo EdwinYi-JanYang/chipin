@@ -1,4 +1,3 @@
-import { Ionicons } from "@expo/vector-icons"
 import {
   type InfiniteData,
   keepPreviousData,
@@ -8,7 +7,7 @@ import { File, Paths } from "expo-file-system"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import * as Sharing from "expo-sharing"
 import { useEffect, useState } from "react"
-import { Alert, Pressable, View } from "react-native"
+import { Alert, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 import { ExpenseSearchList } from "@/components/expense-search/expense-search-list"
 import { ExpenseFilterChips } from "@/components/expense-search/filter-chips"
@@ -16,6 +15,7 @@ import { ExpenseFilterSheet } from "@/components/expense-search/filter-sheet"
 import { FiltersButton } from "@/components/expense-search/filters-button"
 import { ExpenseSearchField } from "@/components/expense-search/search-field"
 import { ScreenHeader } from "@/components/header"
+import { HeaderAction } from "@/components/header-action"
 import { ContentColumn } from "@/components/screen"
 import {
   getGetV1ExpensesQueryKey,
@@ -40,6 +40,8 @@ import {
   parseExpenseSearchParams,
   removeExpenseFilter,
 } from "@/lib/expense-search"
+import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useSession } from "@/session/use-session"
 import { useTheme } from "@/theme/use-theme"
 
@@ -55,7 +57,6 @@ export default function ExpensesSearchScreen() {
   )
   const [draftQuery, setDraftQuery] = useState(() => filters.q)
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -67,10 +68,14 @@ export default function ExpensesSearchScreen() {
     return () => clearTimeout(timer)
   }, [draftQuery])
 
-  const meQuery = useGetV1Me()
-  const groupsQuery = useGetV1Groups({ include_archived: false })
-  const friendsQuery = useGetV1Friends()
-  const categoriesQuery = useGetV1Categories()
+  const subscribed = useScreenSubscribed()
+  const meQuery = useGetV1Me({ query: { subscribed } })
+  const groupsQuery = useGetV1Groups(
+    { include_archived: false },
+    { query: { subscribed } }
+  )
+  const friendsQuery = useGetV1Friends({ query: { subscribed } })
+  const categoriesQuery = useGetV1Categories({ query: { subscribed } })
 
   const me = successData(meQuery.data?.data)
   const meId = me?.id ?? ""
@@ -101,6 +106,7 @@ export default function ExpensesSearchScreen() {
       return body
     },
     queryKey: [...getGetV1ExpensesQueryKey(listParams), "infinite"],
+    subscribed,
   })
 
   const expenses = (expensesQuery.data?.pages ?? []).flatMap(
@@ -139,14 +145,7 @@ export default function ExpensesSearchScreen() {
     }
   }
 
-  const refresh = async () => {
-    setRefreshing(true)
-    try {
-      await expensesQuery.refetch()
-    } finally {
-      setRefreshing(false)
-    }
-  }
+  const refresh = usePullToRefresh([expensesQuery.refetch])
 
   const exportCsv = async () => {
     if (!session.origin) {
@@ -187,30 +186,15 @@ export default function ExpensesSearchScreen() {
       style={{ backgroundColor: colors.page, flex: 1 }}
     >
       <ContentColumn style={{ flex: 1 }}>
-        <View style={{ gap: 12, paddingHorizontal: 20, paddingTop: 4 }}>
+        <View style={{ gap: 12, paddingHorizontal: 20, paddingTop: 8 }}>
           <ScreenHeader
             onBack={goBack}
             right={
-              <Pressable
-                accessible
+              <HeaderAction
                 accessibilityLabel="Export CSV"
-                accessibilityRole="button"
-                hitSlop={8}
+                name="share-outline"
                 onPress={() => void exportCsv()}
-                style={({ pressed }) => ({
-                  alignItems: "center",
-                  height: 44,
-                  justifyContent: "center",
-                  opacity: pressed ? 0.6 : 1,
-                  width: 44,
-                })}
-              >
-                <Ionicons
-                  color={colors.accent}
-                  name="share-outline"
-                  size={22}
-                />
-              </Pressable>
+              />
             }
             title="All expenses"
           />
@@ -249,9 +233,7 @@ export default function ExpensesSearchScreen() {
               void expensesQuery.fetchNextPage()
             }
           }}
-          onRefresh={() => void refresh()}
-          onRetry={() => void refresh()}
-          refreshing={refreshing}
+          refresh={refresh}
           showFilteredEmpty={hasExpenseFilters(filters)}
         />
 

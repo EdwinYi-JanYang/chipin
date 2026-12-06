@@ -6,6 +6,12 @@ import { useTheme } from "@/theme/use-theme"
 
 import { AppText } from "./text"
 
+const BACK_TARGET = 44
+const BACK_MARGIN = -10
+const ROW_GAP = 8
+const TITLE_INSET = BACK_TARGET + BACK_MARGIN + ROW_GAP
+
+/** The title row is at least 44dp whatever it holds. */
 export function ScreenHeader({
   onBack,
   right,
@@ -15,13 +21,20 @@ export function ScreenHeader({
   onBack?: () => void
   right?: ReactNode
   subtitle?: string
-  title: string
+  title?: string
 }) {
   const { colors } = useTheme()
 
   return (
-    <View style={{ gap: 4 }}>
-      <View style={{ alignItems: "center", flexDirection: "row", gap: 8 }}>
+    <View style={{ gap: 2 }}>
+      <View
+        style={{
+          alignItems: "center",
+          flexDirection: "row",
+          gap: ROW_GAP,
+          minHeight: BACK_TARGET,
+        }}
+      >
         {onBack ? (
           <Pressable
             accessibilityLabel="Back"
@@ -30,28 +43,35 @@ export function ScreenHeader({
             onPress={onBack}
             style={({ pressed }) => ({
               alignItems: "center",
-              height: 44,
+              height: BACK_TARGET,
               justifyContent: "center",
-              marginLeft: -10,
+              marginLeft: BACK_MARGIN,
               opacity: pressed ? 0.6 : 1,
-              width: 44,
+              width: BACK_TARGET,
             })}
           >
             <Ionicons color={colors.ink} name="chevron-back" size={26} />
           </Pressable>
         ) : null}
-        <AppText
-          ellipsizeMode="tail"
-          numberOfLines={1}
-          style={{ flex: 1 }}
-          variant={onBack ? "title" : "display"}
-        >
-          {title}
-        </AppText>
+        <View style={{ flex: 1 }}>
+          {title === undefined ? null : (
+            <AppText
+              ellipsizeMode="tail"
+              numberOfLines={1}
+              variant={onBack ? "title" : "display"}
+            >
+              {title}
+            </AppText>
+          )}
+        </View>
         {right}
       </View>
       {subtitle ? (
-        <AppText tone="muted" variant="small">
+        <AppText
+          style={{ marginLeft: onBack ? TITLE_INSET : 0 }}
+          tone="muted"
+          variant="small"
+        >
           {subtitle}
         </AppText>
       ) : null}

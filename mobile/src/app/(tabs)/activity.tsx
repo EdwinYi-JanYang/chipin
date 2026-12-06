@@ -5,7 +5,7 @@ import {
 } from "@tanstack/react-query"
 import { useFocusEffect, useRouter } from "expo-router"
 import { useCallback, useRef } from "react"
-import { Alert, FlatList, Pressable, RefreshControl, View } from "react-native"
+import { Alert, FlatList, Pressable, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import { ActivityRow } from "@/components/activity/activity-row"
@@ -30,6 +30,8 @@ import { activityTarget, unreadActivityIds } from "@/lib/activity-feed"
 import { successData } from "@/lib/api-response"
 import { describeError } from "@/lib/errors"
 import { pluralize } from "@/lib/plural"
+import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
 
@@ -37,8 +39,9 @@ export default function ActivityScreen() {
   const router = useRouter()
   const queryClient = useQueryClient()
   const { colors } = useTheme()
-  const meQuery = useGetV1Me()
-  const unreadQuery = useGetV1ActivityUnreadCount()
+  const subscribed = useScreenSubscribed()
+  const meQuery = useGetV1Me({ query: { subscribed } })
+  const unreadQuery = useGetV1ActivityUnreadCount({ query: { subscribed } })
   const markRead = usePostV1ActivityRead()
   const marked = useRef(new Set<string>())
 
@@ -55,6 +58,7 @@ export default function ActivityScreen() {
     queryFn: ({ pageParam }) =>
       getV1Activity(pageParam ? { cursor: pageParam } : undefined),
     queryKey: getGetV1ActivityQueryKey(),
+    subscribed,
   })
 
   const activities =
@@ -98,13 +102,11 @@ export default function ActivityScreen() {
     }, [markRead, queryClient, unreadKey])
   )
 
-  const refresh = async () => {
-    await Promise.all([
-      activityQuery.refetch(),
-      meQuery.refetch(),
-      unreadQuery.refetch(),
-    ])
-  }
+  const refresh = usePullToRefresh([
+    activityQuery.refetch,
+    meQuery.refetch,
+    unreadQuery.refetch,
+  ])
 
   const markAllRead = async () => {
     try {
@@ -174,7 +176,7 @@ export default function ActivityScreen() {
           ) : error ? (
             <ErrorNotice
               message={describeError(error)}
-              onRetry={() => void refresh()}
+              onRetry={refresh.retry}
             />
           ) : (
             <EmptyState
@@ -246,14 +248,7 @@ export default function ActivityScreen() {
           }
         }}
         onEndReachedThreshold={0.4}
-        refreshControl={
-          <RefreshControl
-            colors={[colors.accent]}
-            onRefresh={() => void refresh()}
-            refreshing={activityQuery.isRefetching && !loadingMore}
-            tintColor={colors.accent}
-          />
-        }
+        refreshControl={refresh.control}
         renderItem={({ item: day }) => (
           <View style={{ gap: 8 }}>
             <AppText tone="muted" variant="small">

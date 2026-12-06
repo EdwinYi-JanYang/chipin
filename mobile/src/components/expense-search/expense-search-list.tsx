@@ -1,9 +1,4 @@
-import {
-  ActivityIndicator,
-  RefreshControl,
-  SectionList,
-  View,
-} from "react-native"
+import { ActivityIndicator, SectionList, View } from "react-native"
 
 import { Divider } from "@/components/divider"
 import { EmptyState } from "@/components/empty-state"
@@ -14,6 +9,7 @@ import { AppText } from "@/components/text"
 import type { Expense } from "@/generated/api/model"
 import { describeError } from "@/lib/errors"
 import { groupExpensesByMonth } from "@/lib/expense-search"
+import type { PullToRefresh } from "@/lib/use-pull-to-refresh"
 import { useTheme } from "@/theme/use-theme"
 
 export function ExpenseSearchList({
@@ -25,9 +21,7 @@ export function ExpenseSearchList({
   meId,
   onAddExpense,
   onEndReached,
-  onRefresh,
-  onRetry,
-  refreshing,
+  refresh,
   showFilteredEmpty,
 }: {
   error: Error | null
@@ -38,9 +32,7 @@ export function ExpenseSearchList({
   meId: string
   onAddExpense: () => void
   onEndReached: () => void
-  onRefresh: () => void
-  onRetry: () => void
-  refreshing: boolean
+  refresh: PullToRefresh
   showFilteredEmpty: boolean
 }) {
   const { colors } = useTheme()
@@ -52,15 +44,15 @@ export function ExpenseSearchList({
   const empty = () => {
     if (isLoading) {
       return (
-        <View style={{ paddingHorizontal: 20, paddingTop: 8 }}>
+        <View style={{ paddingTop: 8 }}>
           <SkeletonList rows={5} />
         </View>
       )
     }
     if (error) {
       return (
-        <View style={{ paddingHorizontal: 20, paddingTop: 8 }}>
-          <ErrorNotice message={describeError(error)} onRetry={onRetry} />
+        <View style={{ paddingTop: 8 }}>
+          <ErrorNotice message={describeError(error)} onRetry={refresh.retry} />
         </View>
       )
     }
@@ -85,17 +77,12 @@ export function ExpenseSearchList({
 
   return (
     <SectionList
-      // Rows hang off the same gutter as the search field on the screen above.
       contentContainerStyle={{
         flexGrow: 1,
         paddingBottom: 32,
-        paddingHorizontal: 6,
+        paddingHorizontal: 20,
       }}
-      ItemSeparatorComponent={() => (
-        <View style={{ paddingHorizontal: 8 }}>
-          <Divider />
-        </View>
-      )}
+      ItemSeparatorComponent={() => <Divider />}
       keyExtractor={(item) => item.id}
       keyboardDismissMode="on-drag"
       keyboardShouldPersistTaps="handled"
@@ -109,25 +96,12 @@ export function ExpenseSearchList({
       }
       onEndReached={hasNextPage ? onEndReached : undefined}
       onEndReachedThreshold={0.5}
-      refreshControl={
-        <RefreshControl
-          colors={[colors.accent]}
-          onRefresh={onRefresh}
-          refreshing={refreshing}
-          tintColor={colors.accent}
-        />
-      }
+      refreshControl={refresh.control}
       renderItem={({ item }) => (
         <ExpenseRow expense={item} meId={meId} showGroup />
       )}
       renderSectionHeader={({ section }) => (
-        <View
-          style={{
-            backgroundColor: colors.page,
-            paddingHorizontal: 14,
-            paddingVertical: 8,
-          }}
-        >
+        <View style={{ backgroundColor: colors.page, paddingVertical: 8 }}>
           <AppText tone="muted" variant="caption">
             {section.title.toUpperCase()}
           </AppText>

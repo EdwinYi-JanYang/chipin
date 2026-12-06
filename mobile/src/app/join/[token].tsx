@@ -24,6 +24,7 @@ import { describeError } from "@/lib/errors"
 import { groupErrorMessage, isNotFoundError } from "@/lib/group-error"
 import { inviteReached } from "@/lib/onboarding"
 import { pluralize } from "@/lib/plural"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { clearPendingInvite } from "@/session/store"
 import { useSession } from "@/session/use-session"
 import { radii } from "@/theme/tokens"
@@ -110,11 +111,12 @@ export default function JoinTokenScreen() {
     ? (params.token[0] ?? "")
     : (params.token ?? "")
 
+  const subscribed = useScreenSubscribed()
   const inviteQuery = useGetV1InvitesByToken(token, {
-    query: { enabled: token.length > 0, retry: false },
+    query: { enabled: token.length > 0, retry: false, subscribed },
   })
-  const groupsQuery = useGetV1Groups({})
-  const meQuery = useGetV1Me()
+  const groupsQuery = useGetV1Groups({}, { query: { subscribed } })
+  const meQuery = useGetV1Me({ query: { subscribed } })
   const accept = usePostV1InvitesByTokenAccept()
   const session = useSession()
 
@@ -186,7 +188,7 @@ export default function JoinTokenScreen() {
           actionLabel="Go to your groups"
           body="The link may have been rotated, or the group was deleted. Ask for a fresh invite link."
           onAction={() => router.replace("/(tabs)/groups")}
-          title="This invite link is not valid"
+          title="This invite link is not valid."
         />
       ) : null}
 
@@ -209,7 +211,7 @@ export default function JoinTokenScreen() {
                 Join {group.name}
               </AppText>
               <AppText tone="muted" variant="small">
-                {pluralize(group.member_count, "member")}
+                {pluralize(group.member_count, "person", "people")}
               </AppText>
             </View>
           </View>

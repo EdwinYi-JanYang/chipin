@@ -8,16 +8,19 @@ import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
 import { GroupKindIcon } from "@/components/groups/group-kind-icon"
 import { ScreenHeader } from "@/components/header"
-import { Money } from "@/components/money"
+import { BalanceLabel } from "@/components/people/balance-label"
 import { Screen } from "@/components/screen"
 import { SkeletonList } from "@/components/skeleton"
 import { AppText } from "@/components/text"
+import { TextLink } from "@/components/text-link"
 import { useGetV1Balances, useGetV1Groups } from "@/generated/api/client"
 import type { ConvertedBalancesBody, GroupBody } from "@/generated/api/model"
 import { successData } from "@/lib/api-response"
 import { type CurrencyAmount, outstandingBalances } from "@/lib/balance"
 import { describeError } from "@/lib/errors"
 import { pluralize } from "@/lib/plural"
+import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useLargeText, useStackedRows } from "@/theme/layout"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
@@ -38,61 +41,33 @@ const GroupRow = ({
   // under the name instead of squeezing the name into two broken words.
   const stacked = useStackedRows()
 
-  const balances =
-    net.length === 0 ? (
-      <AppText numberOfLines={1} tone="muted" variant="small">
-        Settled up
-      </AppText>
-    ) : (
-      <View
-        style={{
-          alignItems: stacked ? "flex-start" : "flex-end",
-          flexShrink: 1,
-          gap: 2,
-          maxWidth: stacked ? "100%" : "52%",
-        }}
-      >
-        {net.map((balance) => {
-          const owed = balance.amountMinor > 0
-          // Beside the name the label and the amount take one line each so the
-          // column stays narrow and the name reads whole; under the name they
-          // stay one sentence.
-          if (stacked) {
-            return (
-              <AppText key={balance.currency} variant="small">
-                <AppText tone="muted" variant="small">
-                  {owed ? "You are owed " : "You owe "}
-                </AppText>
-                <Money
-                  amountMinor={Math.abs(balance.amountMinor)}
-                  currency={balance.currency}
-                  tone={owed ? "owed" : "owe"}
-                  variant="small"
-                />
-              </AppText>
-            )
-          }
-
-          return (
-            <View
-              key={balance.currency}
-              style={{ alignItems: "flex-end", gap: 1 }}
-            >
-              <AppText numberOfLines={1} tone="muted" variant="caption">
-                {owed ? "You are owed" : "You owe"}
-              </AppText>
-              <Money
-                amountMinor={Math.abs(balance.amountMinor)}
-                currency={balance.currency}
-                tone={owed ? "owed" : "owe"}
-                variant="small"
-              />
-            </View>
-          )
-        })}
-        <ConvertedAmount converted={converted} />
-      </View>
-    )
+  const balances = (
+    <View
+      style={{
+        alignItems: stacked ? "flex-start" : "flex-end",
+        flexShrink: 1,
+        gap: 2,
+        maxWidth: stacked ? "100%" : "52%",
+      }}
+    >
+      {net.length === 0 ? (
+        <BalanceLabel amountMinor={0} currency={group.default_currency} />
+      ) : (
+        // Beside the name the label and the amount take one line each so the
+        // column stays narrow and the name reads whole; under the name they
+        // stay one sentence.
+        net.map((balance) => (
+          <BalanceLabel
+            amountMinor={balance.amountMinor}
+            currency={balance.currency}
+            key={balance.currency}
+            twoLine={!stacked}
+          />
+        ))
+      )}
+      <ConvertedAmount converted={converted} />
+    </View>
+  )
 
   return (
     <Pressable
@@ -133,8 +108,12 @@ export default function GroupsScreen() {
   // size, so they stack instead.
   const stackedActions = useLargeText()
   const [showArchived, setShowArchived] = useState(false)
-  const groupsQuery = useGetV1Groups({ include_archived: true })
-  const balancesQuery = useGetV1Balances()
+  const subscribed = useScreenSubscribed()
+  const groupsQuery = useGetV1Groups(
+    { include_archived: true },
+    { query: { subscribed } }
+  )
+  const balancesQuery = useGetV1Balances({ query: { subscribed } })
 
   const groups = successData(groupsQuery.data?.data)?.groups ?? []
   const groupBalances = successData(balancesQuery.data?.data)?.groups ?? []
@@ -148,15 +127,10 @@ export default function GroupsScreen() {
   const netFor = (groupId: string) =>
     outstandingBalances(lineFor(groupId)?.balances)
 
-  const refresh = () => {
-    void Promise.all([groupsQuery.refetch(), balancesQuery.refetch()])
-  }
+  const refresh = usePullToRefresh([groupsQuery.refetch, balancesQuery.refetch])
 
   return (
-    <Screen
-      onRefresh={refresh}
-      refreshing={groupsQuery.isFetching || balancesQuery.isFetching}
-    >
+    <Screen refresh={refresh}>
       <ScreenHeader title="Groups" />
 
       <View
@@ -180,7 +154,7 @@ export default function GroupsScreen() {
       ) : null}
 
       {error ? (
-        <ErrorNotice message={describeError(error)} onRetry={refresh} />
+        <ErrorNotice message={describeError(error)} onRetry={refresh.retry} />
       ) : null}
 
       {!groupsQuery.isLoading && !error && groups.length === 0 ? (
@@ -220,18 +194,14 @@ export default function GroupsScreen() {
 
       {archived.length > 0 ? (
         <View style={{ gap: 8 }}>
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={8}
+          <TextLink
+            expanded={showArchived}
             onPress={() => setShowArchived((shown) => !shown)}
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
           >
-            <AppText tone="muted" variant="small">
-              {showArchived
-                ? "Hide archived"
-                : `Show ${pluralize(archived.length, "archived group")}`}
-            </AppText>
-          </Pressable>
+            {showArchived
+              ? "Hide archived"
+              : `Show ${pluralize(archived.length, "archived group")}`}
+          </TextLink>
 
           {showArchived ? (
             <View

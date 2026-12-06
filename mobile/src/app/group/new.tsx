@@ -10,6 +10,7 @@ import { GroupKindPicker } from "@/components/groups/group-kind-picker"
 import { PersonSearch } from "@/components/groups/person-search"
 import { Segmented } from "@/components/groups/segmented"
 import { ScreenHeader } from "@/components/header"
+import { HeaderAction } from "@/components/header-action"
 import { Screen } from "@/components/screen"
 import { AppText } from "@/components/text"
 import { TextField } from "@/components/text-field"
@@ -34,6 +35,7 @@ import { groupErrorMessage } from "@/lib/group-error"
 import { DEFAULT_GROUP_KIND, type GroupKind } from "@/lib/group-kind"
 import { DEFAULT_CURRENCY } from "@/lib/money"
 import { displayName } from "@/lib/person"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
 
@@ -55,7 +57,8 @@ export default function NewGroupScreen() {
   const { colors } = useTheme()
   const router = useRouter()
   const queryClient = useQueryClient()
-  const meQuery = useGetV1Me()
+  const subscribed = useScreenSubscribed()
+  const meQuery = useGetV1Me({ query: { subscribed } })
   const createGroup = usePostV1Groups()
   const updateGroup = usePatchV1GroupsByGroupId()
 
@@ -208,16 +211,11 @@ export default function NewGroupScreen() {
     <Screen>
       <ScreenHeader
         right={
-          <Pressable
-            accessibilityRole="button"
-            hitSlop={8}
+          <HeaderAction
+            accessibilityLabel="Cancel"
+            label="Cancel"
             onPress={() => router.back()}
-            style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
-          >
-            <AppText tone="accent" variant="heading">
-              Cancel
-            </AppText>
-          </Pressable>
+          />
         }
         title="New group"
       />

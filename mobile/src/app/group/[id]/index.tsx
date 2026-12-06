@@ -6,14 +6,7 @@ import {
 import * as Clipboard from "expo-clipboard"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { useState } from "react"
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  RefreshControl,
-  Share,
-  View,
-} from "react-native"
+import { ActivityIndicator, FlatList, Share, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
 import { Button } from "@/components/button"
@@ -26,8 +19,10 @@ import { GroupKindIcon } from "@/components/groups/group-kind-icon"
 import { GroupPosition } from "@/components/groups/group-position"
 import { GroupTotals } from "@/components/groups/group-totals"
 import { ScreenHeader } from "@/components/header"
+import { HeaderAction } from "@/components/header-action"
 import { Notice } from "@/components/notice"
 import { contentColumn } from "@/components/screen"
+import { SectionLabel } from "@/components/section-label"
 import { SkeletonList } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import {
@@ -46,6 +41,8 @@ import { groupDebts } from "@/lib/group-debts"
 import { groupErrorMessage, isNotFoundError } from "@/lib/group-error"
 import { groupKind } from "@/lib/group-kind"
 import { pluralize } from "@/lib/plural"
+import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useTheme } from "@/theme/use-theme"
 
 export default function GroupDetailScreen() {
@@ -55,9 +52,14 @@ export default function GroupDetailScreen() {
   const params = useLocalSearchParams<{ id: string }>()
   const groupId = typeof params.id === "string" ? params.id : ""
 
-  const meQuery = useGetV1Me()
-  const groupQuery = useGetV1GroupsByGroupId(groupId)
-  const balancesQuery = useGetV1GroupsByGroupIdBalances(groupId)
+  const subscribed = useScreenSubscribed()
+  const meQuery = useGetV1Me({ query: { subscribed } })
+  const groupQuery = useGetV1GroupsByGroupId(groupId, {
+    query: { subscribed },
+  })
+  const balancesQuery = useGetV1GroupsByGroupIdBalances(groupId, {
+    query: { subscribed },
+  })
   const archive = usePostV1GroupsByGroupIdArchive()
   const unarchive = usePostV1GroupsByGroupIdUnarchive()
 
@@ -83,6 +85,7 @@ export default function GroupDetailScreen() {
       return body
     },
     queryKey: [...getGetV1ExpensesQueryKey(listParams), "infinite"],
+    subscribed,
   })
 
   const me = successData(meQuery.data?.data)
@@ -106,14 +109,12 @@ export default function GroupDetailScreen() {
     expensesQuery.error ??
     meQuery.error
 
-  const refresh = () => {
-    void Promise.all([
-      groupQuery.refetch(),
-      balancesQuery.refetch(),
-      expensesQuery.refetch(),
-      meQuery.refetch(),
-    ])
-  }
+  const refresh = usePullToRefresh([
+    groupQuery.refetch,
+    balancesQuery.refetch,
+    expensesQuery.refetch,
+    meQuery.refetch,
+  ])
 
   const copyInvite = async () => {
     if (!group) {
@@ -239,26 +240,16 @@ export default function GroupDetailScreen() {
           ) : undefined
         }
         ListHeaderComponent={
-          <View style={{ gap: 20, paddingBottom: 20 }}>
+          <View style={{ gap: 20 }}>
             <ScreenHeader
               onBack={() => router.back()}
               right={
                 group ? (
-                  <Pressable
+                  <HeaderAction
                     accessibilityLabel="More group actions"
-                    accessibilityRole="button"
-                    hitSlop={8}
+                    name="ellipsis-horizontal"
                     onPress={() => setMenuOpen(true)}
-                    style={({ pressed }) => ({
-                      alignItems: "center",
-                      height: 44,
-                      justifyContent: "center",
-                      opacity: pressed ? 0.6 : 1,
-                      width: 44,
-                    })}
-                  >
-                    <AppText variant="title">⋯</AppText>
-                  </Pressable>
+                  />
                 ) : undefined
               }
               title={group?.name ?? "Group"}
@@ -280,7 +271,10 @@ export default function GroupDetailScreen() {
             {isLoading ? <SkeletonList rows={3} /> : null}
 
             {error && !isNotFoundError(error) ? (
-              <ErrorNotice message={describeError(error)} onRetry={refresh} />
+              <ErrorNotice
+                message={describeError(error)}
+                onRetry={refresh.retry}
+              />
             ) : null}
 
             {!isLoading && !group ? (
@@ -288,7 +282,7 @@ export default function GroupDetailScreen() {
                 actionLabel="Back to groups"
                 body="It may have been deleted, or you are not a member any more."
                 onAction={() => router.replace("/(tabs)/groups")}
-                title="This group is not available"
+                title="This group is not available."
               />
             ) : null}
 
@@ -341,13 +335,13 @@ export default function GroupDetailScreen() {
                 ) : null}
 
                 {showTotals ? (
-                  <View style={{ gap: 10 }}>
-                    <AppText variant="heading">Totals</AppText>
+                  <View>
+                    <SectionLabel>Totals</SectionLabel>
                     <GroupTotals compact groupId={group.id} />
                   </View>
                 ) : null}
 
-                <AppText variant="heading">Expenses</AppText>
+                <SectionLabel>Expenses</SectionLabel>
               </>
             ) : null}
           </View>
@@ -358,19 +352,7 @@ export default function GroupDetailScreen() {
           }
         }}
         onEndReachedThreshold={0.5}
-        refreshControl={
-          <RefreshControl
-            colors={[colors.accent]}
-            onRefresh={refresh}
-            refreshing={
-              (groupQuery.isFetching ||
-                balancesQuery.isFetching ||
-                expensesQuery.isFetching) &&
-              !loadingMore
-            }
-            tintColor={colors.accent}
-          />
-        }
+        refreshControl={refresh.control}
         renderItem={({ item, index }) => (
           <View>
             {index > 0 ? <Divider /> : null}

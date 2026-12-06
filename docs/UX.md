@@ -28,8 +28,11 @@ Warm, calm, precise. It should feel like a well-made paper ledger, not a SaaS da
 - Avatars: initials on a color derived from the person id (8 warm, accessible hues). A dashed
   outline marks a placeholder.
 - Category icons: lucide icon in a 32px rounded square tinted by section.
-- Motion: 150ms ease-out for hovers and sheet entry; numbers do not animate. Respect
-  `prefers-reduced-motion`.
+- Motion: on web, 150ms ease-out for hovers and sheet entry; numbers do not animate. On
+  mobile a bottom sheet fades its backdrop in place while the panel slides up from the bottom
+  edge, over 250ms eased out, and leaves over 200ms eased in, the panel sliding back down; with
+  reduce motion the panel fades instead of sliding. Respect `prefers-reduced-motion` on web and
+  the system's reduce-motion setting on mobile.
 - Dates in lists: a date "stub" on the left (month abbreviation over day number), like a receipt.
 
 ## Simplicity rules
@@ -87,6 +90,25 @@ Mobile conventions, applied on every screen:
   sentence). An alert is only for a decision the person has to make, such as **Undo** or
   confirming a delete.
 - **Touch targets.** Every chip, pill, row action and icon button is at least 44dp tall.
+- **Headers.** Every screen header row is at least 44dp tall, whatever it holds, so the title and
+  the content under it start at the same height on every tab. A pushed screen puts the back
+  chevron before the title, and its subtitle lines up under the title text. Header actions are
+  ink icons at 24pt in a 44dp target; a "⋯" menu uses the same icon action.
+- **Modal forms.** New group, Join a group, Add expense and Edit expense share one header: the
+  display title on the left gutter and **Cancel** as a 44dp text action on the right. Settle up is
+  a pushed screen with a back chevron; its form pins **Record payment** in a footer bar.
+- **Money.** Every amount is Geist Mono, at any size, also inside a sentence ("You paid
+  $2,400.00"); only the big balance figures use Bricolage Grotesque. Amount input fields use the
+  same mono face. Color marks only my own money: other people's amounts stay ink.
+- **Status words.** A label that starts a line is sentence case: "Settled up", "You owe",
+  "You are owed". Counts of people say "people", never "members".
+- **Section labels.** One style for a label above a section on every screen: muted 14pt sentence
+  case, 8dp above its content.
+- **Lists.** Overview lists (Groups, Friends, Activity, Settings) sit in one card with hairline
+  dividers. Ledgers of expense rows (group, friend, All expenses) and the Settle up suggestions sit
+  on the page between hairline dividers, with the row content on the 20dp gutter. A list never
+  puts each row in its own bordered box.
+- **Empty states.** The title is a sentence that ends with a full stop.
 
 ### Landing `/` (signed out)
 

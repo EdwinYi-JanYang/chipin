@@ -1,10 +1,13 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { Stack, useLocalSearchParams, useRouter } from "expo-router"
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ErrorNotice } from "@/components/error-notice"
 import { toEditorCategories } from "@/components/expense-editor/category-picker"
 import { ExpenseEditorForm } from "@/components/expense-editor/expense-editor-form"
 import { LoadingScreen } from "@/components/skeleton"
 import {
+  getGetV1GroupsQueryKey,
+  getGetV1MeQueryKey,
   useGetV1Categories,
   useGetV1ExpensesByExpenseId,
   useGetV1Groups,
@@ -12,14 +15,17 @@ import {
 } from "@/generated/api/client"
 import { successData } from "@/lib/api-response"
 import { todayISO } from "@/lib/date"
+import { seedReady } from "@/lib/editor-seed"
 import { describeError } from "@/lib/errors"
 import {
   createEditorState,
+  type ExpenseEditorState,
   expenseEditorReducer,
   groupDefaultSplit,
   stateFromExpense,
 } from "@/lib/expense-editor-state"
 import { DEFAULT_CURRENCY } from "@/lib/money"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 
 const single = (value: string | string[] | undefined): string | null => {
   if (typeof value === "string") {
@@ -43,11 +49,16 @@ export default function NewExpenseScreen() {
   const duplicateOfId = single(params.duplicateOf)
   const [today] = useState(() => todayISO())
 
-  const meQuery = useGetV1Me()
-  const groupsQuery = useGetV1Groups({ include_archived: true })
-  const categoriesQuery = useGetV1Categories()
+  const queryClient = useQueryClient()
+  const subscribed = useScreenSubscribed()
+  const meQuery = useGetV1Me({ query: { subscribed } })
+  const groupsQuery = useGetV1Groups(
+    { include_archived: true },
+    { query: { subscribed } }
+  )
+  const categoriesQuery = useGetV1Categories({ query: { subscribed } })
   const duplicateQuery = useGetV1ExpensesByExpenseId(duplicateOfId ?? "", {
-    query: { enabled: duplicateOfId !== null },
+    query: { enabled: duplicateOfId !== null, subscribed },
   })
 
   const meBody = successData(meQuery.data?.data)
@@ -62,9 +73,20 @@ export default function NewExpenseScreen() {
     duplicateQuery.error === null &&
     !duplicate
 
-  const initialState = useMemo(() => {
+  const seedState = useMemo(() => {
     const body = successData(meQuery.data?.data)
-    if (!body || groupsQuery.isLoading) {
+    const sourcesReady =
+      seedReady(
+        queryClient.getQueryState(getGetV1MeQueryKey()),
+        meQuery.isFetching
+      ) &&
+      seedReady(
+        queryClient.getQueryState(
+          getGetV1GroupsQueryKey({ include_archived: true })
+        ),
+        groupsQuery.isFetching
+      )
+    if (!sourcesReady || !body || groupsQuery.isLoading) {
       return null
     }
     if (duplicateOfId !== null) {
@@ -117,10 +139,22 @@ export default function NewExpenseScreen() {
     friendId,
     groupId,
     groupsQuery.data,
+    groupsQuery.isFetching,
     groupsQuery.isLoading,
     meQuery.data,
+    meQuery.isFetching,
+    queryClient,
     today,
   ])
+
+  const [initialState, setInitialState] = useState<ExpenseEditorState | null>(
+    null
+  )
+  useEffect(() => {
+    if (initialState === null && seedState !== null) {
+      setInitialState(seedState)
+    }
+  }, [initialState, seedState])
 
   const me = meBody
     ? {

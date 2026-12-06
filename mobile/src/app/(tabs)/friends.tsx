@@ -6,8 +6,8 @@ import { Divider } from "@/components/divider"
 import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
 import { ScreenHeader } from "@/components/header"
+import { HeaderAction } from "@/components/header-action"
 import { FriendFormSheet } from "@/components/people/friend-form-sheet"
-import { HeaderAction } from "@/components/people/header-action"
 import { PersonRow } from "@/components/people/person-row"
 import { Screen } from "@/components/screen"
 import { SkeletonList } from "@/components/skeleton"
@@ -16,14 +16,17 @@ import type { FriendBalanceBody } from "@/generated/api/model"
 import { successData } from "@/lib/api-response"
 import { describeError } from "@/lib/errors"
 import { outstandingMoney } from "@/lib/friend-balance"
+import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
+import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useTheme } from "@/theme/use-theme"
 
 export default function FriendsScreen() {
   const router = useRouter()
   const { colors } = useTheme()
   const [addOpen, setAddOpen] = useState(false)
-  const friendsQuery = useGetV1Friends()
-  const balancesQuery = useGetV1Balances()
+  const subscribed = useScreenSubscribed()
+  const friendsQuery = useGetV1Friends({ query: { subscribed } })
+  const balancesQuery = useGetV1Balances({ query: { subscribed } })
 
   const friends = successData(friendsQuery.data?.data)?.friends ?? []
   const balancesByPerson = new Map<string, FriendBalanceBody>(
@@ -34,15 +37,13 @@ export default function FriendsScreen() {
   )
   const error = friendsQuery.error
 
-  const refresh = () => {
-    void Promise.all([friendsQuery.refetch(), balancesQuery.refetch()])
-  }
+  const refresh = usePullToRefresh([
+    friendsQuery.refetch,
+    balancesQuery.refetch,
+  ])
 
   return (
-    <Screen
-      onRefresh={refresh}
-      refreshing={friendsQuery.isFetching || balancesQuery.isFetching}
-    >
+    <Screen refresh={refresh}>
       <ScreenHeader
         right={
           <HeaderAction
@@ -57,7 +58,7 @@ export default function FriendsScreen() {
       {friendsQuery.isLoading ? <SkeletonList rows={3} /> : null}
 
       {error ? (
-        <ErrorNotice message={describeError(error)} onRetry={refresh} />
+        <ErrorNotice message={describeError(error)} onRetry={refresh.retry} />
       ) : null}
 
       {!friendsQuery.isLoading && !error && friends.length === 0 ? (
@@ -65,7 +66,7 @@ export default function FriendsScreen() {
           actionLabel="Add your first friend"
           body="Add the people you split rent, trips and dinners with. They do not need an account yet."
           onAction={() => setAddOpen(true)}
-          title="No friends yet"
+          title="No friends yet."
         />
       ) : null}
 
