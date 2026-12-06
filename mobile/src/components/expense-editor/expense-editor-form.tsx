@@ -29,6 +29,7 @@ import {
   usePutV1ExpensesByExpenseId,
 } from "@/generated/api/client"
 import type { PreviewShareBody } from "@/generated/api/model"
+import { evaluateAmountExpression } from "@/lib/amount-expression"
 import { successData } from "@/lib/api-response"
 import { guessCategory } from "@/lib/category-guess"
 import { todayISO } from "@/lib/date"
@@ -47,7 +48,9 @@ import {
   REPEAT_OPTIONS,
   validateExpenseEditor,
 } from "@/lib/expense-editor-state"
+import { fromMinor } from "@/lib/money"
 import { displayName } from "@/lib/person"
+import { rateHintTarget } from "@/lib/rate-hint"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
 import { AmountField } from "./amount-field"
@@ -64,6 +67,7 @@ import {
   toEditorPerson,
   useEditorDirectory,
 } from "./use-editor-data"
+import { useRateHint } from "./use-rate-hint"
 import { WithPicker } from "./with-picker"
 
 const MAX_RECEIPT_BYTES = 10 * 1024 * 1024
@@ -147,6 +151,32 @@ export function ExpenseEditorForm({
     const timer = setTimeout(() => setDebouncedQuery(withQuery), 180)
     return () => clearTimeout(timer)
   }, [withQuery])
+
+  const amountResult = evaluateAmountExpression(state.amount, state.currency)
+  const targetCurrency = rateHintTarget({
+    groupCurrency: activeGroup?.currency ?? null,
+    hasGroup: state.groupId !== null,
+    myCurrency: directoryQuery.myCurrency,
+  })
+  const rateHint = useRateHint({
+    amountMinor:
+      amountResult.ok && state.splitMethod !== "itemized"
+        ? amountResult.amountMinor
+        : null,
+    currency: state.currency,
+    targetCurrency,
+  })
+
+  const applyRateHint = () => {
+    if (!rateHint) {
+      return
+    }
+    dispatch({ type: "setCurrency", currency: rateHint.targetCurrency })
+    dispatch({
+      type: "setAmount",
+      value: fromMinor(rateHint.convertedMinor, rateHint.targetCurrency),
+    })
+  }
 
   const total = editorTotalMinor(state)
   const canPreview =
@@ -511,6 +541,8 @@ export function ExpenseEditorForm({
                   dispatch({ type: "setCurrency", currency })
                 }
                 onFocus={revealOnFocus("amount")}
+                onUseRateHint={applyRateHint}
+                rateHint={rateHint}
               />
             </View>
 

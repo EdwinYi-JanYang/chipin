@@ -1,11 +1,13 @@
-import { Platform, StyleSheet, TextInput, View } from "react-native"
+import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native"
 
 import { CurrencyPicker } from "@/components/currency-picker"
+import { Money } from "@/components/money"
 import { AppText } from "@/components/text"
 import { evaluateAmountExpression } from "@/lib/amount-expression"
 import { formatMoney } from "@/lib/money"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
+import type { RateHint } from "./use-rate-hint"
 
 const EXPRESSION_PATTERN = /[+\-*/()]/
 
@@ -25,6 +27,8 @@ export function AmountField({
   onBlur,
   onCurrencyChange,
   onFocus,
+  onUseRateHint,
+  rateHint,
 }: {
   amount: string
   currency: string
@@ -35,6 +39,8 @@ export function AmountField({
   onBlur?: () => void
   onCurrencyChange: (currency: string) => void
   onFocus?: () => void
+  onUseRateHint: () => void
+  rateHint: RateHint | null
 }) {
   const { colors, fonts } = useTheme()
   const result = evaluateAmountExpression(amount, currency)
@@ -88,10 +94,35 @@ export function AmountField({
         <AppText tone="owe" variant="caption">
           {error}
         </AppText>
-      ) : evaluated ? (
+      ) : null}
+      {!error && evaluated ? (
         <AppText tone="muted" variant="caption">
           {evaluated}
         </AppText>
+      ) : null}
+      {rateHint ? (
+        <Pressable
+          accessibilityLabel={`Use ${formatMoney(rateHint.convertedMinor, rateHint.targetCurrency)} at today's rate`}
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={onUseRateHint}
+          style={({ pressed }) => ({
+            justifyContent: "center",
+            minHeight: 44,
+            opacity: pressed ? 0.6 : 1,
+          })}
+        >
+          <AppText tone="muted" variant="caption">
+            {"≈ "}
+            <Money
+              amountMinor={rateHint.convertedMinor}
+              currency={rateHint.targetCurrency}
+              tone="muted"
+              variant="caption"
+            />
+            {" at today's rate"}
+          </AppText>
+        </Pressable>
       ) : null}
     </View>
   )

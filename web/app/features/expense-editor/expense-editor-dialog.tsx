@@ -32,8 +32,9 @@ import type {
 import { evaluateAmountExpression } from "~/lib/amount-expression"
 import { successData } from "~/lib/api-response"
 import { stopHotkeyPropagation } from "~/lib/hotkey-guard"
-import { formatMoney } from "~/lib/money"
+import { formatMoney, fromMinor } from "~/lib/money"
 import { displayName } from "~/lib/person-name"
+import { rateHintTarget } from "~/lib/rate-hint"
 import { cn } from "~/lib/utils"
 import { AmountField } from "./amount-field"
 import { guessCategory } from "./category-guess"
@@ -74,6 +75,7 @@ import {
   toEditorPerson,
   useEditorDirectory,
 } from "./use-editor-data"
+import { useRateHint } from "./use-rate-hint"
 import { WithPicker } from "./with-picker"
 
 export type ExpenseEditorDialogProps = {
@@ -395,6 +397,19 @@ function ExpenseEditorForm({
   }, [previewShares])
 
   const amountResult = evaluateAmountExpression(state.amount, state.currency)
+  const targetCurrency = rateHintTarget({
+    groupCurrency: activeGroup?.currency ?? null,
+    hasGroup: state.groupId !== null,
+    myCurrency: directoryQuery.myCurrency,
+  })
+  const rateHint = useRateHint({
+    amountMinor:
+      amountResult.ok && state.splitMethod !== "itemized"
+        ? amountResult.amountMinor
+        : null,
+    currency: state.currency,
+    targetCurrency,
+  })
   const effectiveCategory = state.categoryId ?? guessCategory(state.description)
   const payerNames = state.multiplePayers
     ? state.peopleIds
@@ -417,6 +432,17 @@ function ExpenseEditorForm({
               "someone"
             ),
       ]
+
+  const applyRateHint = () => {
+    if (!rateHint) {
+      return
+    }
+    dispatch({ type: "setCurrency", currency: rateHint.targetCurrency })
+    dispatch({
+      type: "setAmount",
+      value: fromMinor(rateHint.convertedMinor, rateHint.targetCurrency),
+    })
+  }
 
   const togglePanel = (panel: "paid" | "split") => {
     dispatch({
@@ -679,6 +705,8 @@ function ExpenseEditorForm({
           onCurrencyChange={(currency) =>
             dispatch({ type: "setCurrency", currency })
           }
+          onUseRateHint={applyRateHint}
+          rateHint={rateHint}
         />
 
         <div className="space-y-2">
