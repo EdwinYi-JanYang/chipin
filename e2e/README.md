@@ -18,8 +18,8 @@ and Redis from Homebrew instead.
 
 | Part | Linux | macOS |
 | --- | --- | --- |
-| PostgreSQL 17 | `docker run` container `chipin-e2e-postgres-<postgres port>` | `brew install postgresql@17`, cluster in `e2e/.run/pgdata` |
-| Redis 7 | `docker run` container `chipin-e2e-redis-<redis port>` | `brew install redis`, process with data in `e2e/.run/redis-data` |
+| PostgreSQL 17 | `docker run` container `chipin-e2e-postgres-<postgres port>`, data on tmpfs | `brew install postgresql@17`, cluster in `e2e/.run/pgdata` |
+| Redis 7 | `docker run` container `chipin-e2e-redis-<redis port>`, data on tmpfs | `brew install redis`, process with data in `e2e/.run/redis-data` |
 | fake FX server | `e2e/fx-stub`, built with Go | same |
 | API | `go build ./cmd/api`, run with `APP_ENV=test` and `LOCAL_AUTH_BYPASS=true` | same |
 | invite-only API | a second process of the same build on `E2E_INVITED_API_PORT`, `SIGNUP_MODE=invited` | same |
@@ -41,7 +41,7 @@ e2e/.run/bin/           built api, seed and fx-stub binaries
 e2e/.run/logs/          api.log, api-invited.log, web.log, fx.log, migrate.log, seed.log, web-build.log, ...
 ```
 
-`e2e/down.sh` stops the processes by PID and removes its two Docker containers on Linux. The container names end in their port, so two stacks with different ports can run on one machine. It does
+`e2e/down.sh` stops the processes by PID and removes its two Docker containers on Linux, with their anonymous volumes. The container names end in their port, so two stacks with different ports can run on one machine. It does
 not delete the logs or the build output. Nothing else in Docker is touched, and the script never
 starts or stops anything on ports 8080, 5180 or 8081, nor the `chipin-app` Compose project.
 
