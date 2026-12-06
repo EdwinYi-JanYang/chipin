@@ -45,6 +45,7 @@ jobs:
       platform: ${{ steps.plan.outputs.platform }}
       profile: ${{ steps.plan.outputs.profile }}
       submit: ${{ steps.plan.outputs.submit }}
+      testflight: ${{ steps.plan.outputs.testflight }}
     steps:
       - name: Check out the release commit
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -82,6 +83,9 @@ jobs:
       - name: Check the release settings
         env:
           EXPO_TOKEN_SET: ${{ secrets.EXPO_TOKEN != '' }}
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_API_KEY_P8_SET: ${{ secrets.ASC_API_KEY_P8 != '' }}
           EAS_PROJECT_ID: ${{ vars.EAS_PROJECT_ID }}
           EXPO_OWNER: ${{ vars.EXPO_OWNER }}
           RELEASE_PLATFORM: ${{ needs.check.outputs.platform }}
@@ -122,4 +126,16 @@ jobs:
           if [ "$RELEASE_SUBMIT" = "true" ]; then
             args+=(--auto-submit)
           fi
-          eas "${args[@]}"
+          # --json keeps stdout for the builds; eas writes its logs to stderr, which stays visible.
+          eas "${args[@]}" --json > "$RUNNER_TEMP/eas-build.json"
+
+      - name: Send the iOS build to public testers
+        if: ${{ needs.check.outputs.testflight == 'true' }}
+        timeout-minutes: 70
+        env:
+          ASC_KEY_ID: ${{ vars.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ vars.ASC_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          EAS_BUILD_JSON: ${{ runner.temp }}/eas-build.json
+          TESTFLIGHT_GROUP: Public testers
+        run: node mobile/scripts/testflight-publish.mjs

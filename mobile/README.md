@@ -170,6 +170,27 @@ Expo Go brings its own manifest and accepts plain http, and so does a
 development build. A preview or production build accepts it only where the
 section below allows it.
 
+### A phone on another network
+
+The steps above need one network. When the phone is elsewhere, put the phone and
+the computer on one Tailscale tailnet and run against the seeded e2e stack:
+
+1. Start the stack with `e2e/up.sh`. The web app listens on
+   `0.0.0.0:15173` (`E2E_WEB_PORT`), and the API runs with
+   `LOCAL_AUTH_BYPASS=true`, so the app shows no sign-in screen.
+2. Read the computer's tailnet address with `tailscale ip -4`.
+3. Start Metro on that address:
+
+   ```bash
+   REACT_NATIVE_PACKAGER_HOSTNAME=100.x.y.z pnpm --filter mobile exec expo start --lan
+   ```
+
+   `REACT_NATIVE_PACKAGER_HOSTNAME` is the host Expo puts in the URL it prints.
+   Add `--port <port>` when 8081 is taken.
+4. Open the app in Expo Go: scan the QR code that Metro prints with the
+   Camera app, or type the `exp://100.x.y.z:8081` URL in Expo Go.
+5. On the connect screen enter `http://100.x.y.z:15173`.
+
 ## Set a server
 
 The first launch shows **Connect to your server**. A store or preview build
@@ -337,12 +358,32 @@ git push origin mobile-v0.1.0
 Both starts are checked before anything builds: a dispatch from any ref other
 than `refs/heads/main`, a run whose commit is not on `origin/main`, a tag that
 does not name the version in `mobile/package.json`, a `preview` build asked to
-submit, a missing `EXPO_TOKEN`, project id or account, and a submit profile that
+submit, a missing `EXPO_TOKEN`, project id or account, a missing App Store
+Connect key id, issuer id or `.p8` key for TestFlight, and a submit profile that
 would publish to a public Play track all fail with a message that names what is
 wrong. The rules live in `mobile/scripts/release-guard.mjs`, and
 `pnpm --filter mobile test` covers each one; the YAML only passes values in.
 Both jobs check out the commit the run is for, so a tag that moves mid-run does
 not change what is built.
+
+A submit that includes iOS does more than `eas submit`: after the build, a second
+step adds the build to the external TestFlight group **Public testers** and
+submits it for Beta App Review, because EAS itself adds only the internal group.
+`mobile/scripts/testflight-publish.mjs` waits for Apple to process the build,
+then makes both calls with the App Store Connect key from step 9 below.
+
+If the build succeeds and that step fails, do not use **Re-run job**: it builds
+again. Run the step by hand instead, from the repository root, with the build
+number from the run's page on [expo.dev](https://expo.dev):
+
+```bash
+ASC_KEY_ID=<key id> \
+ASC_ISSUER_ID=<issuer id> \
+ASC_API_KEY_P8="$(cat AuthKey_<KEYID>.p8)" \
+IOS_BUILD_NUMBER=<build number> \
+TESTFLIGHT_GROUP="Public testers" \
+node mobile/scripts/testflight-publish.mjs
+```
 
 These checks catch a mistake; they are not a barrier. GitHub runs the workflow
 file of the tagged commit, so whoever can push a `mobile-v*` tag can push one
@@ -377,17 +418,19 @@ and leave the first one stranded.
 
 ### Where a build lands
 
-- **iOS**: TestFlight. The release to App Store review is a separate, manual step
-  in App Store Connect.
+- **iOS**: TestFlight, in the external group **Public testers** and submitted for
+  Beta App Review. The release to App Store review is a separate, manual step in
+  App Store Connect.
 - **Android**: a draft release on the Play `internal` track
   (`submit.production` in `eas.json`). A person completes the rollout in the Play
   Console, which is also what the first release needs while the app is a draft
   there (step 12 below).
 
-Nothing in the pipeline promotes a build to the public: releasing to the App
-Store, to a Play production track, or rolling out an internal release is a
+Nothing in the pipeline releases a build to the App Store or to a Play production
+track: publishing to the public, or rolling out an internal Play release, is a
 person acting in the console. That is also why the guard refuses any other Play
-track.
+track. Public testers install the iOS build only after Apple approves it for
+external testing.
 
 ### No EAS Update, for now
 
@@ -420,8 +463,8 @@ waved through. The two versions move together, and a test checks that they do.
 ## Set up once
 
 Nothing below belongs in this repository: no credential is committed, in
-`eas.json` or anywhere else, and the only secret the workflow reads is
-`EXPO_TOKEN`. Do it in this order.
+`eas.json` or anywhere else, and the only secrets the workflow reads are
+`EXPO_TOKEN` and `ASC_API_KEY_P8`. Do it in this order.
 
 1. **Accounts.** An Apple Developer Program membership, a Google Play Developer
    account, and an Expo account that owns the project.
@@ -478,12 +521,17 @@ Nothing below belongs in this repository: no credential is committed, in
 8. **Android credentials.** `npx eas-cli@27.11.0 credentials --platform android`
    and let EAS generate the keystore, which is the upload key for App Signing by
    Google Play. Keep a copy somewhere safe outside the repository.
-9. **An App Store Connect API key**, so `eas submit` never prompts:
-   `npx eas-cli@27.11.0 credentials --platform ios` → **App Store Connect:
-   Manage your API Key** → **Set up your project to use an API Key for Expo
-   Submit**. A team key needs an Account Holder or an Admin, and an individual
-   key works for submissions only
+9. **An App Store Connect API key**, so `eas submit` never prompts. Create the
+   key yourself in App Store Connect: **Users and Access** → **Integrations** →
+   **App Store Connect API**, with the **App Manager** role or higher
    ([API key types](https://docs.expo.dev/submit/ios/#choose-an-api-key-type)).
+   Apple allows one download of the `.p8` file, so keep it. Upload the key to
+   EAS with `npx eas-cli@27.11.0 credentials --platform ios` → **App Store
+   Connect: Manage your API Key** → **Set up your project to use an API Key for
+   Expo Submit**, and name it **ChipIn EAS**. Give the same key to the workflow:
+   its **Key ID** and **Issuer ID** as repository variables `ASC_KEY_ID` and
+   `ASC_ISSUER_ID`, and the contents of its `.p8` file as the secret
+   `ASC_API_KEY_P8` of the `mobile-release` environment.
 10. **A Play service account key**: follow
     [creating a Google Service Account key](https://expo.fyi/creating-google-service-account),
     then assign it under **Credentials → Android → Service credentials** in the
@@ -530,6 +578,12 @@ Nothing below belongs in this repository: no credential is committed, in
     ([TestFlight](https://docs.expo.dev/submit/testflight/)). The key is a legal
     statement about the app and every library it links, so changing it is the
     same kind of change as adding a dependency.
+15. **The external TestFlight group and Test Information.** In App Store
+    Connect, create an external group named **Public testers**: the release
+    looks it up by that exact name and stops when it is missing. Fill in
+    **Test Information** as well, with the beta app description, the feedback
+    email, the Beta App Review contact and sign-in details for the review
+    account, or Apple refuses the review submission.
 
 With all of that in place, a release is a tag: bump `version` in
 `mobile/package.json` on `main`, then `git tag mobile-v<version>` and push it.

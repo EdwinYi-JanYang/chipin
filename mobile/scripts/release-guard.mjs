@@ -188,18 +188,34 @@ const checkSettings = () => {
     return
   }
   const submit = readJson(join(appDir, "eas.json")).submit?.[profile] ?? {}
-  if (platform !== "android") {
+  if (platform !== "ios" && submit.android?.track !== "internal") {
+    fail(
+      "mobile/eas.json must submit Android to the internal track: the pipeline never publishes to a public track"
+    )
+  }
+  const includesIos = platform !== "android"
+  if (includesIos) {
     const ascAppId = submit.ios?.ascAppId
     if (typeof ascAppId !== "string" || ascAppId.trim() === "") {
       fail(
         `mobile/eas.json has no submit.${profile}.ios.ascAppId: add the App Store Connect app id before submitting to TestFlight`
       )
     }
-  }
-  if (platform !== "ios" && submit.android?.track !== "internal") {
-    fail(
-      "mobile/eas.json must submit Android to the internal track: the pipeline never publishes to a public track"
+    requireValue(
+      "ASC_KEY_ID",
+      "set the repository variable ASC_KEY_ID to the Key ID of the ChipIn EAS App Store Connect key"
     )
+    requireValue(
+      "ASC_ISSUER_ID",
+      "set the repository variable ASC_ISSUER_ID to the Issuer ID of the ChipIn EAS App Store Connect key"
+    )
+    if (
+      readFlag("ASC_API_KEY_P8_SET", process.env.ASC_API_KEY_P8_SET) !== "true"
+    ) {
+      fail(
+        "ASC_API_KEY_P8 is missing: add the .p8 contents of the ChipIn EAS App Store Connect key as a secret of the mobile-release environment"
+      )
+    }
   }
 }
 
@@ -213,6 +229,9 @@ if (phase === "ref") {
   console.log(`platform=${plan.platform}`)
   console.log(`profile=${plan.profile}`)
   console.log(`submit=${plan.submit}`)
+  console.log(
+    `testflight=${plan.submit === "true" && plan.platform !== "android"}`
+  )
 } else if (phase === "secrets") {
   checkSettings()
   console.error("mobile-release: the release settings are complete")
