@@ -3,22 +3,30 @@ import type { DateTimePickerEvent } from "@react-native-community/datetimepicker
 import DateTimePicker from "@react-native-community/datetimepicker"
 import { useQueryClient } from "@tanstack/react-query"
 import { useMemo, useRef, useState } from "react"
+import type { ViewStyle } from "react-native"
 import { Platform, Pressable, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { Avatar } from "@/components/avatar"
-import { Button } from "@/components/button"
+import { BUTTON_HEIGHT, Button, ButtonSkeleton } from "@/components/button"
 import { Chip } from "@/components/chip"
-import { CurrencyPicker } from "@/components/currency-picker"
+import {
+  CurrencyPicker,
+  CurrencyPickerSkeleton,
+} from "@/components/currency-picker"
 import { Divider } from "@/components/divider"
 import { ErrorNotice } from "@/components/error-notice"
 import { ScreenHeader } from "@/components/header"
 import { useKeyboardHeight, useScrollToFocused } from "@/components/keyboard"
 import { Money } from "@/components/money"
 import { contentColumn, Screen } from "@/components/screen"
-import { SkeletonList } from "@/components/skeleton"
+import {
+  SkeletonBlock,
+  SkeletonCircle,
+  SkeletonText,
+} from "@/components/skeleton"
 import { AppText } from "@/components/text"
-import { TextField } from "@/components/text-field"
+import { TextField, TextFieldSkeleton } from "@/components/text-field"
 import {
   useGetV1ExpensesByExpenseId,
   useGetV1Friends,
@@ -44,6 +52,7 @@ import {
 import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
 import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useStackedRows } from "@/theme/layout"
+import type { ThemeColors } from "@/theme/tokens"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
 
@@ -57,6 +66,57 @@ const withPinned = (
     ? [pinned, ...people.filter((person) => person.id !== pinned.id)]
     : [...people]
 
+const SUGGESTION_ROW: ViewStyle = {
+  alignItems: "center",
+  flexDirection: "row",
+  gap: 10,
+  paddingVertical: 12,
+}
+const SUGGESTION_AVATAR_SIZE = 28
+const SUGGESTION_TEXT_GAP = 2
+const SUGGESTION_CHEVRON_SIZE = 16
+const FORM_GAP = 14
+const CHIP_HEIGHT = 44
+const CHIP_WIDTHS = [68, 96] as const
+const PERSON_ARROW_SIZE = 16
+const PERSON_ARROW_MARGIN = 17
+const CURRENCY_WIDTH = 76
+const CANCEL_WIDTH = 96
+const FORM_BOTTOM_GAP = 24
+const FOOTER_PADDING = 12
+const SKELETON_FORM_BOTTOM = FORM_BOTTOM_GAP + BUTTON_HEIGHT + FOOTER_PADDING
+
+const peopleRowFrame = (stacked: boolean): ViewStyle => ({
+  alignItems: stacked ? "stretch" : "flex-end",
+  flexDirection: stacked ? "column" : "row",
+  gap: 8,
+})
+
+const arrowFrame = (stacked: boolean): ViewStyle =>
+  stacked ? { alignSelf: "center" } : { marginBottom: PERSON_ARROW_MARGIN }
+
+const FOOTER_ACTIONS: ViewStyle = {
+  flexDirection: "row",
+  gap: 10,
+  paddingHorizontal: 20,
+}
+
+const footerFrame = (
+  colors: ThemeColors,
+  safeBottom: number,
+  keyboardHeight: number
+): ViewStyle => ({
+  backgroundColor: colors.page,
+  borderTopColor: colors.border,
+  borderTopWidth: 1,
+  bottom: keyboardHeight,
+  left: 0,
+  paddingBottom: keyboardHeight > 0 ? FOOTER_PADDING : safeBottom,
+  paddingTop: FOOTER_PADDING,
+  position: "absolute",
+  right: 0,
+})
+
 const suggestionParams = (groupId: string | null, personId: string | null) =>
   groupId === null && personId === null
     ? undefined
@@ -64,6 +124,96 @@ const suggestionParams = (groupId: string | null, personId: string | null) =>
         ...(groupId === null ? {} : { group_id: groupId }),
         ...(personId === null ? {} : { person_id: personId }),
       }
+
+function SuggestionRowsSkeleton() {
+  return (
+    <View>
+      {[0, 1].map((line) => (
+        <View key={`suggestion-skeleton-${line}`}>
+          {line > 0 ? <Divider /> : null}
+          <View style={SUGGESTION_ROW}>
+            <SkeletonCircle size={SUGGESTION_AVATAR_SIZE} />
+            <View style={{ flex: 1, gap: SUGGESTION_TEXT_GAP }}>
+              <SkeletonText variant="small" width="75%" />
+              <SkeletonText variant="caption" width="35%" />
+            </View>
+            <SkeletonBlock
+              height={SUGGESTION_CHEVRON_SIZE}
+              radius={8}
+              width={SUGGESTION_CHEVRON_SIZE}
+            />
+          </View>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+function SettleUpFormSkeleton() {
+  const stacked = useStackedRows()
+
+  return (
+    <View style={{ gap: FORM_GAP }}>
+      <View style={peopleRowFrame(stacked)}>
+        <View style={{ flex: 1 }}>
+          <TextFieldSkeleton label={30} />
+        </View>
+        <View style={arrowFrame(stacked)}>
+          <SkeletonBlock
+            height={PERSON_ARROW_SIZE}
+            radius={8}
+            width={PERSON_ARROW_SIZE}
+          />
+        </View>
+        <View style={{ flex: 1 }}>
+          <TextFieldSkeleton label={18} />
+        </View>
+      </View>
+
+      <View style={{ alignItems: "flex-end", flexDirection: "row", gap: 10 }}>
+        <View style={{ flex: 1 }}>
+          <TextFieldSkeleton label={58} mono />
+        </View>
+        <View style={{ width: CURRENCY_WIDTH }}>
+          <CurrencyPickerSkeleton compact />
+        </View>
+      </View>
+
+      <View style={{ gap: 6 }}>
+        <TextFieldSkeleton label={30} />
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {CHIP_WIDTHS.map((width) => (
+            <SkeletonBlock
+              height={CHIP_HEIGHT}
+              key={`chip-skeleton-${width}`}
+              radius={radii.pill}
+              width={width}
+            />
+          ))}
+        </View>
+      </View>
+
+      <TextFieldSkeleton label={92} />
+    </View>
+  )
+}
+
+function SettleUpFooterSkeleton() {
+  const { colors } = useTheme()
+  const insets = useSafeAreaInsets()
+  const keyboardHeight = useKeyboardHeight()
+
+  return (
+    <View style={footerFrame(colors, insets.bottom, keyboardHeight)}>
+      <View style={[contentColumn, FOOTER_ACTIONS]}>
+        <ButtonSkeleton width={CANCEL_WIDTH} />
+        <View style={{ flex: 1 }}>
+          <ButtonSkeleton />
+        </View>
+      </View>
+    </View>
+  )
+}
 
 export function SettleUpView({
   groupId,
@@ -77,6 +227,7 @@ export function SettleUpView({
   personId: string | null
 }) {
   const subscribed = useScreenSubscribed()
+  const insets = useSafeAreaInsets()
   const paymentQuery = useGetV1ExpensesByExpenseId(paymentId ?? "", {
     query: { enabled: paymentId !== null, subscribed },
   })
@@ -108,21 +259,31 @@ export function SettleUpView({
   }
 
   return (
-    <Screen refresh={refresh}>
-      <ScreenHeader onBack={onClose} title="Edit payment" />
-      {paymentQuery.isLoading ? <SkeletonList rows={2} /> : null}
-      {!paymentQuery.isLoading && paymentQuery.error ? (
-        <ErrorNotice
-          message={describeError(paymentQuery.error)}
-          onRetry={refresh.retry}
-        />
-      ) : null}
-      {!paymentQuery.isLoading && !paymentQuery.error ? (
-        <AppText tone="muted" variant="small">
-          This payment is not available.
-        </AppText>
-      ) : null}
-    </Screen>
+    <View style={{ flex: 1 }}>
+      <Screen
+        contentStyle={
+          paymentQuery.isLoading
+            ? { paddingBottom: SKELETON_FORM_BOTTOM + insets.bottom }
+            : undefined
+        }
+        refresh={refresh}
+      >
+        <ScreenHeader onBack={onClose} title="Edit payment" />
+        {paymentQuery.isLoading ? <SettleUpFormSkeleton /> : null}
+        {!paymentQuery.isLoading && paymentQuery.error ? (
+          <ErrorNotice
+            message={describeError(paymentQuery.error)}
+            onRetry={refresh.retry}
+          />
+        ) : null}
+        {!paymentQuery.isLoading && !paymentQuery.error ? (
+          <AppText tone="muted" variant="small">
+            This payment is not available.
+          </AppText>
+        ) : null}
+      </Screen>
+      {paymentQuery.isLoading ? <SettleUpFooterSkeleton /> : null}
+    </View>
   )
 }
 
@@ -298,7 +459,9 @@ function SettleUpForm({
     <View style={{ flex: 1 }}>
       <Screen
         contentStyle={
-          formVisible ? { paddingBottom: 24 + footerHeight } : undefined
+          formVisible
+            ? { paddingBottom: FORM_BOTTOM_GAP + footerHeight }
+            : undefined
         }
         refresh={refresh}
         scrollRef={scrollRef}
@@ -317,7 +480,7 @@ function SettleUpForm({
         ) : null}
 
         {payment === null && suggestionsQuery.isLoading ? (
-          <SkeletonList rows={2} />
+          <SuggestionRowsSkeleton />
         ) : null}
 
         {payment === null ? (
@@ -351,14 +514,11 @@ function SettleUpForm({
                       accessibilityState={{ selected: active }}
                       onPress={() => applySuggestion(suggestion)}
                       style={({ pressed }) => ({
-                        alignItems: "center",
+                        ...SUGGESTION_ROW,
                         backgroundColor: active
                           ? colors.accentSoft
                           : "transparent",
-                        flexDirection: "row",
-                        gap: 10,
                         opacity: pressed ? 0.75 : 1,
-                        paddingVertical: 12,
                       })}
                       testID="suggestion-row"
                     >
@@ -366,9 +526,9 @@ function SettleUpForm({
                         id={other.id}
                         isPlaceholder={other.is_placeholder}
                         name={other.name}
-                        size={28}
+                        size={SUGGESTION_AVATAR_SIZE}
                       />
-                      <View style={{ flex: 1, gap: 2 }}>
+                      <View style={{ flex: 1, gap: SUGGESTION_TEXT_GAP }}>
                         <AppText variant="small">
                           {phrase.beforeName ? `${phrase.beforeName} ` : ""}
                           <AppText
@@ -391,7 +551,7 @@ function SettleUpForm({
                       <Ionicons
                         color={colors.muted}
                         name="chevron-forward"
-                        size={16}
+                        size={SUGGESTION_CHEVRON_SIZE}
                       />
                     </Pressable>
                   </View>
@@ -424,13 +584,7 @@ function SettleUpForm({
           >
             {/* On a phone column, or at big text, two name selects cannot share a
               row without cutting the name, so they stack with the arrow down. */}
-            <View
-              style={{
-                alignItems: stacked ? "stretch" : "flex-end",
-                flexDirection: stacked ? "column" : "row",
-                gap: 8,
-              }}
-            >
+            <View style={peopleRowFrame(stacked)}>
               <PersonField
                 disabledId={toId}
                 label="From"
@@ -442,8 +596,8 @@ function SettleUpForm({
               <Ionicons
                 color={colors.muted}
                 name={stacked ? "arrow-down" : "arrow-forward"}
-                size={16}
-                style={stacked ? { alignSelf: "center" } : { marginBottom: 17 }}
+                size={PERSON_ARROW_SIZE}
+                style={arrowFrame(stacked)}
               />
               <PersonField
                 disabledId={fromId}
@@ -602,24 +756,9 @@ function SettleUpForm({
       {formVisible ? (
         <View
           onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
-          style={{
-            backgroundColor: colors.page,
-            borderTopColor: colors.border,
-            borderTopWidth: 1,
-            bottom: keyboardHeight,
-            left: 0,
-            paddingBottom: keyboardHeight > 0 ? 12 : insets.bottom,
-            paddingTop: 12,
-            position: "absolute",
-            right: 0,
-          }}
+          style={footerFrame(colors, insets.bottom, keyboardHeight)}
         >
-          <View
-            style={[
-              contentColumn,
-              { flexDirection: "row", gap: 10, paddingHorizontal: 20 },
-            ]}
-          >
+          <View style={[contentColumn, FOOTER_ACTIONS]}>
             <Button
               disabled={saving}
               label="Cancel"

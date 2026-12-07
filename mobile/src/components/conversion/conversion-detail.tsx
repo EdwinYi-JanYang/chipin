@@ -2,14 +2,17 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useRouter } from "expo-router"
 import { Alert, View } from "react-native"
 
-import { Button } from "@/components/button"
-import { ConversionLegs } from "@/components/conversion/conversion-legs"
+import { Button, ButtonSkeleton } from "@/components/button"
+import {
+  ConversionLegs,
+  ConversionLegsSkeleton,
+} from "@/components/conversion/conversion-legs"
 import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
 import { DeletedBanner } from "@/components/expense-detail/deleted-banner"
 import { ScreenHeader } from "@/components/header"
 import { Screen } from "@/components/screen"
-import { SkeletonList } from "@/components/skeleton"
+import { SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import {
   useDeleteV1ConversionsByConversionId,
@@ -25,6 +28,28 @@ import { describeError } from "@/lib/errors"
 import { displayName } from "@/lib/person"
 import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
 import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
+
+function ConversionDetailSkeleton() {
+  return (
+    <>
+      <View style={{ gap: 8 }}>
+        <ConversionLegsSkeleton />
+        <SkeletonText variant="small" width="60%" />
+      </View>
+      <SkeletonText variant="caption" width="75%" />
+      <ButtonSkeleton />
+    </>
+  )
+}
+
+export function ConversionDetailLoading({ onBack }: { onBack: () => void }) {
+  return (
+    <>
+      <ScreenHeader onBack={onBack} subtitleLoading title="Conversion" />
+      <ConversionDetailSkeleton />
+    </>
+  )
+}
 
 export function ConversionDetail({ conversionId }: { conversionId: string }) {
   const router = useRouter()
@@ -95,61 +120,67 @@ export function ConversionDetail({ conversionId }: { conversionId: string }) {
 
   return (
     <Screen refresh={refresh}>
-      <ScreenHeader
-        onBack={close}
-        subtitle={scope ?? undefined}
-        title={conversion ? conversionTitle(conversion.currency) : "Conversion"}
-      />
-
-      {conversionQuery.isLoading ? <SkeletonList rows={3} /> : null}
-
-      {!conversionQuery.isLoading && conversionQuery.error ? (
-        <ErrorNotice
-          message={describeError(conversionQuery.error)}
-          onRetry={refresh.retry}
-        />
-      ) : null}
-
-      {!conversionQuery.isLoading && !conversion && !conversionQuery.error ? (
-        <EmptyState
-          actionLabel="Go back"
-          body="It may have been removed, or you no longer have access."
-          onAction={close}
-          title="Conversion not found."
-        />
-      ) : null}
-
-      {conversion ? (
+      {conversionQuery.isLoading ? (
+        <ConversionDetailLoading onBack={close} />
+      ) : (
         <>
-          <View style={{ gap: 8 }}>
-            <ConversionLegs legs={legs} meId={meId} />
-            <AppText tone="muted" variant="small">
-              {ratesLabel(conversion.rates_date)}
-            </AppText>
-          </View>
+          <ScreenHeader
+            onBack={close}
+            subtitle={scope ?? undefined}
+            title={
+              conversion ? conversionTitle(conversion.currency) : "Conversion"
+            }
+          />
 
-          <AppText tone="muted" variant="caption">
-            {displayName(conversion.created_by, meId, "Someone")} converted on{" "}
-            {formatShortDate(conversion.created_at)} at{" "}
-            {formatTime(conversion.created_at)}
-          </AppText>
+          {conversionQuery.error ? (
+            <ErrorNotice
+              message={describeError(conversionQuery.error)}
+              onRetry={refresh.retry}
+            />
+          ) : null}
 
-          {deleted ? (
-            <DeletedBanner
-              message="This conversion was undone."
-              onRestore={() => void bringBack()}
-              restoring={restore.isPending}
+          {!conversion && !conversionQuery.error ? (
+            <EmptyState
+              actionLabel="Go back"
+              body="It may have been removed, or you no longer have access."
+              onAction={close}
+              title="Conversion not found."
             />
-          ) : (
-            <Button
-              label="Undo conversion"
-              loading={remove.isPending}
-              onPress={confirmUndo}
-              variant="destructive"
-            />
-          )}
+          ) : null}
+
+          {conversion ? (
+            <>
+              <View style={{ gap: 8 }}>
+                <ConversionLegs legs={legs} meId={meId} />
+                <AppText tone="muted" variant="small">
+                  {ratesLabel(conversion.rates_date)}
+                </AppText>
+              </View>
+
+              <AppText tone="muted" variant="caption">
+                {displayName(conversion.created_by, meId, "Someone")} converted
+                on {formatShortDate(conversion.created_at)} at{" "}
+                {formatTime(conversion.created_at)}
+              </AppText>
+
+              {deleted ? (
+                <DeletedBanner
+                  message="This conversion was undone."
+                  onRestore={() => void bringBack()}
+                  restoring={restore.isPending}
+                />
+              ) : (
+                <Button
+                  label="Undo conversion"
+                  loading={remove.isPending}
+                  onPress={confirmUndo}
+                  variant="destructive"
+                />
+              )}
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
     </Screen>
   )
 }

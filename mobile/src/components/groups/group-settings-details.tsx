@@ -2,19 +2,23 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { View } from "react-native"
 
-import { Button } from "@/components/button"
-import { CurrencyPicker } from "@/components/currency-picker"
+import { Button, ButtonSkeleton } from "@/components/button"
+import {
+  CurrencyPicker,
+  CurrencyPickerSkeleton,
+} from "@/components/currency-picker"
 import { Notice } from "@/components/notice"
+import { SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
-import { TextField } from "@/components/text-field"
+import { TextField, TextFieldSkeleton } from "@/components/text-field"
 import { usePatchV1GroupsByGroupId } from "@/generated/api/client"
 import type { GroupBody } from "@/generated/api/model"
 import { groupErrorMessage } from "@/lib/group-error"
 import { type GroupKind, isGroupKind } from "@/lib/group-kind"
 import { useStackedRows } from "@/theme/layout"
 
-import { GroupKindPicker } from "./group-kind-picker"
-import { SettingsSection } from "./settings-section"
+import { GroupKindPicker, GroupKindPickerSkeleton } from "./group-kind-picker"
+import { SettingsSection, SettingsSectionSkeleton } from "./settings-section"
 
 export function GroupSettingsDetails({ group }: { group: GroupBody }) {
   const queryClient = useQueryClient()
@@ -120,5 +124,25 @@ export function GroupSettingsDetails({ group }: { group: GroupBody }) {
         {stacked ? null : status}
       </View>
     </SettingsSection>
+  )
+}
+
+export function GroupSettingsDetailsSkeleton() {
+  return (
+    <SettingsSectionSkeleton>
+      <TextFieldSkeleton label={40} />
+
+      <View style={{ gap: 6 }}>
+        <SkeletonText variant="small" width={32} />
+        <GroupKindPickerSkeleton />
+      </View>
+
+      <CurrencyPickerSkeleton />
+
+      <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
+        <ButtonSkeleton width={142} />
+        <SkeletonText variant="caption" width={120} />
+      </View>
+    </SettingsSectionSkeleton>
   )
 }

@@ -1,14 +1,17 @@
 import { useState } from "react"
 import { View } from "react-native"
 
-import { Button } from "@/components/button"
+import { Button, ButtonSkeleton } from "@/components/button"
 import { ErrorNotice } from "@/components/error-notice"
+import { SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
+import { TextFieldSkeleton } from "@/components/text-field"
 import type { GroupBody } from "@/generated/api/model"
 import { describeError } from "@/lib/errors"
+
 import { ALL_GROUPS, GroupField } from "./group-field"
 import { exportExpensesCsv, shareCsv } from "./import-api"
-import { SettingsBlock, SettingsGroup } from "./rows"
+import { SettingsBlock, SettingsGroup, SettingsGroupSkeleton } from "./rows"
 
 export function ExportSection({
   groups,
@@ -59,5 +62,22 @@ export function ExportSection({
         {error ? <ErrorNotice message={error} /> : null}
       </SettingsBlock>
     </SettingsGroup>
+  )
+}
+
+export function ExportSectionSkeleton() {
+  return (
+    <SettingsGroupSkeleton title={44}>
+      <SettingsBlock>
+        <TextFieldSkeleton label={32} />
+        <View style={{ gap: 6 }}>
+          <ButtonSkeleton />
+          <View>
+            <SkeletonText variant="caption" width="100%" />
+            <SkeletonText variant="caption" width="60%" />
+          </View>
+        </View>
+      </SettingsBlock>
+    </SettingsGroupSkeleton>
   )
 }

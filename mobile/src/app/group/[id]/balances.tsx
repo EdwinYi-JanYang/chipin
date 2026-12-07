@@ -4,12 +4,17 @@ import { View } from "react-native"
 import { Button } from "@/components/button"
 import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
-import { GroupBalances } from "@/components/groups/group-balances"
-import { GroupTotals } from "@/components/groups/group-totals"
+import {
+  GroupBalances,
+  GroupBalancesSkeleton,
+} from "@/components/groups/group-balances"
+import {
+  GroupTotals,
+  TotalsSectionSkeleton,
+} from "@/components/groups/group-totals"
 import { ScreenHeader } from "@/components/header"
 import { Screen } from "@/components/screen"
 import { SectionLabel } from "@/components/section-label"
-import { SkeletonList } from "@/components/skeleton"
 import {
   useGetV1GroupsByGroupId,
   useGetV1GroupsByGroupIdBalances,
@@ -60,10 +65,16 @@ export default function GroupBalancesScreen() {
       <ScreenHeader
         onBack={() => router.back()}
         subtitle={group?.name}
+        subtitleLoading={groupQuery.isLoading}
         title="Balances & totals"
       />
 
-      {isLoading ? <SkeletonList rows={3} /> : null}
+      {isLoading && !group ? (
+        <>
+          <GroupBalancesSkeleton />
+          <TotalsSectionSkeleton />
+        </>
+      ) : null}
 
       {error && !isNotFoundError(error) ? (
         <ErrorNotice message={describeError(error)} onRetry={refresh.retry} />
@@ -80,16 +91,20 @@ export default function GroupBalancesScreen() {
 
       {group ? (
         <>
-          <GroupBalances
-            balances={balances}
-            groupId={groupId}
-            meId={me?.id ?? ""}
-            onRecordPayment={(personId) =>
-              router.push(
-                `/settle-up?groupId=${encodeURIComponent(groupId)}&personId=${encodeURIComponent(personId)}`
-              )
-            }
-          />
+          {balancesQuery.isLoading ? (
+            <GroupBalancesSkeleton />
+          ) : (
+            <GroupBalances
+              balances={balances}
+              groupId={groupId}
+              meId={me?.id ?? ""}
+              onRecordPayment={(personId) =>
+                router.push(
+                  `/settle-up?groupId=${encodeURIComponent(groupId)}&personId=${encodeURIComponent(personId)}`
+                )
+              }
+            />
+          )}
 
           {canConvert ? (
             <Button

@@ -1,16 +1,24 @@
 import { useRouter } from "expo-router"
 import { useState } from "react"
+import type { ViewStyle } from "react-native"
 import { Pressable, View } from "react-native"
 
 import { Button } from "@/components/button"
 import { ConvertedAmount } from "@/components/conversion/converted-amount"
 import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
-import { GroupKindIcon } from "@/components/groups/group-kind-icon"
+import {
+  GroupKindIcon,
+  GroupKindIconSkeleton,
+} from "@/components/groups/group-kind-icon"
 import { ScreenHeader } from "@/components/header"
-import { BalanceLabel } from "@/components/people/balance-label"
+import { ListCard } from "@/components/list-card"
+import {
+  BalanceLabel,
+  BalanceLabelSkeleton,
+} from "@/components/people/balance-label"
 import { Screen } from "@/components/screen"
-import { SkeletonList } from "@/components/skeleton"
+import { SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import { TextLink } from "@/components/text-link"
 import { useGetV1Balances, useGetV1Groups } from "@/generated/api/client"
@@ -22,8 +30,25 @@ import { pluralize } from "@/lib/plural"
 import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
 import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useLargeText, useStackedRows } from "@/theme/layout"
-import { radii } from "@/theme/tokens"
-import { useTheme } from "@/theme/use-theme"
+
+const SKELETON_ROWS = [0, 1, 2] as const
+const TEXT_GAP = 2
+
+const rowFrame = (stacked: boolean): ViewStyle => ({
+  alignItems: stacked ? "flex-start" : "center",
+  flexDirection: "row",
+  gap: 12,
+  minHeight: 64,
+  paddingHorizontal: 14,
+  paddingVertical: 12,
+})
+
+const amountsFrame = (stacked: boolean): ViewStyle => ({
+  alignItems: stacked ? "flex-start" : "flex-end",
+  flexShrink: 1,
+  gap: TEXT_GAP,
+  maxWidth: stacked ? "100%" : "52%",
+})
 
 const GroupRow = ({
   converted,
@@ -42,14 +67,7 @@ const GroupRow = ({
   const stacked = useStackedRows()
 
   const balances = (
-    <View
-      style={{
-        alignItems: stacked ? "flex-start" : "flex-end",
-        flexShrink: 1,
-        gap: 2,
-        maxWidth: stacked ? "100%" : "52%",
-      }}
-    >
+    <View style={amountsFrame(stacked)}>
       {net.length === 0 ? (
         <BalanceLabel amountMinor={0} currency={group.default_currency} />
       ) : (
@@ -75,18 +93,13 @@ const GroupRow = ({
       accessibilityRole="button"
       onPress={onPress}
       style={({ pressed }) => ({
-        alignItems: stacked ? "flex-start" : "center",
-        flexDirection: "row",
-        gap: 12,
-        minHeight: 64,
+        ...rowFrame(stacked),
         opacity: pressed ? 0.65 : 1,
-        paddingHorizontal: 14,
-        paddingVertical: 12,
       })}
       testID="group-row"
     >
       <GroupKindIcon kind={group.kind} />
-      <View style={{ flex: 1, gap: 2 }}>
+      <View style={{ flex: 1, gap: TEXT_GAP }}>
         <AppText numberOfLines={stacked ? 2 : 1} variant="heading">
           {group.name}
           {group.archived_at ? " · archived" : ""}
@@ -101,9 +114,30 @@ const GroupRow = ({
   )
 }
 
+function GroupRowSkeleton() {
+  const stacked = useStackedRows()
+
+  const amounts = (
+    <View style={amountsFrame(stacked)}>
+      <BalanceLabelSkeleton twoLine={!stacked} />
+    </View>
+  )
+
+  return (
+    <View style={rowFrame(stacked)}>
+      <GroupKindIconSkeleton />
+      <View style={{ flex: 1, gap: TEXT_GAP }}>
+        <SkeletonText variant="heading" width="50%" />
+        <SkeletonText variant="caption" width="30%" />
+        {stacked ? <View style={{ paddingTop: 2 }}>{amounts}</View> : null}
+      </View>
+      {stacked ? null : amounts}
+    </View>
+  )
+}
+
 export default function GroupsScreen() {
   const router = useRouter()
-  const { colors } = useTheme()
   // Two half-width buttons leave "Join a group" two words at the largest text
   // size, so they stack instead.
   const stackedActions = useLargeText()
@@ -118,6 +152,7 @@ export default function GroupsScreen() {
   const groups = successData(groupsQuery.data?.data)?.groups ?? []
   const groupBalances = successData(balancesQuery.data?.data)?.groups ?? []
   const error = groupsQuery.error ?? balancesQuery.error
+  const loading = groupsQuery.isLoading || balancesQuery.isLoading
   const active = groups.filter((group) => !group.archived_at)
   const archived = groups.filter((group) => group.archived_at)
 
@@ -149,89 +184,72 @@ export default function GroupsScreen() {
         />
       </View>
 
-      {groupsQuery.isLoading || balancesQuery.isLoading ? (
-        <SkeletonList rows={3} />
-      ) : null}
-
-      {error ? (
-        <ErrorNotice message={describeError(error)} onRetry={refresh.retry} />
-      ) : null}
-
-      {!groupsQuery.isLoading && !error && groups.length === 0 ? (
-        <EmptyState
-          actionLabel="Create your first group"
-          body="Start with a home, a trip, or the people you split bills with."
-          onAction={() => router.push("/group/new")}
-          title="No groups yet."
-        />
-      ) : null}
-
-      {active.length > 0 ? (
-        <View
-          style={{
-            backgroundColor: colors.card,
-            borderColor: colors.border,
-            borderRadius: radii.card,
-            borderWidth: 1,
-            overflow: "hidden",
-          }}
-        >
-          {active.map((group, index) => (
-            <View key={group.id}>
-              {index > 0 ? (
-                <View style={{ backgroundColor: colors.border, height: 1 }} />
-              ) : null}
-              <GroupRow
-                converted={lineFor(group.id)?.converted}
-                group={group}
-                net={netFor(group.id)}
-                onPress={() => router.push(`/group/${group.id}`)}
-              />
-            </View>
+      {loading ? (
+        <ListCard>
+          {SKELETON_ROWS.map((line) => (
+            <GroupRowSkeleton key={`group-skeleton-${line}`} />
           ))}
-        </View>
-      ) : null}
+        </ListCard>
+      ) : (
+        <>
+          {error ? (
+            <ErrorNotice
+              message={describeError(error)}
+              onRetry={refresh.retry}
+            />
+          ) : null}
 
-      {archived.length > 0 ? (
-        <View style={{ gap: 8 }}>
-          <TextLink
-            expanded={showArchived}
-            onPress={() => setShowArchived((shown) => !shown)}
-          >
-            {showArchived
-              ? "Hide archived"
-              : `Show ${pluralize(archived.length, "archived group")}`}
-          </TextLink>
+          {!error && groups.length === 0 ? (
+            <EmptyState
+              actionLabel="Create your first group"
+              body="Start with a home, a trip, or the people you split bills with."
+              onAction={() => router.push("/group/new")}
+              title="No groups yet."
+            />
+          ) : null}
 
-          {showArchived ? (
-            <View
-              style={{
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                borderRadius: radii.card,
-                borderWidth: 1,
-                overflow: "hidden",
-              }}
-            >
-              {archived.map((group, index) => (
-                <View key={group.id}>
-                  {index > 0 ? (
-                    <View
-                      style={{ backgroundColor: colors.border, height: 1 }}
-                    />
-                  ) : null}
-                  <GroupRow
-                    converted={lineFor(group.id)?.converted}
-                    group={group}
-                    net={netFor(group.id)}
-                    onPress={() => router.push(`/group/${group.id}`)}
-                  />
-                </View>
+          {active.length > 0 ? (
+            <ListCard>
+              {active.map((group) => (
+                <GroupRow
+                  converted={lineFor(group.id)?.converted}
+                  group={group}
+                  key={group.id}
+                  net={netFor(group.id)}
+                  onPress={() => router.push(`/group/${group.id}`)}
+                />
               ))}
+            </ListCard>
+          ) : null}
+
+          {archived.length > 0 ? (
+            <View style={{ gap: 8 }}>
+              <TextLink
+                expanded={showArchived}
+                onPress={() => setShowArchived((shown) => !shown)}
+              >
+                {showArchived
+                  ? "Hide archived"
+                  : `Show ${pluralize(archived.length, "archived group")}`}
+              </TextLink>
+
+              {showArchived ? (
+                <ListCard>
+                  {archived.map((group) => (
+                    <GroupRow
+                      converted={lineFor(group.id)?.converted}
+                      group={group}
+                      key={group.id}
+                      net={netFor(group.id)}
+                      onPress={() => router.push(`/group/${group.id}`)}
+                    />
+                  ))}
+                </ListCard>
+              ) : null}
             </View>
           ) : null}
-        </View>
-      ) : null}
+        </>
+      )}
     </Screen>
   )
 }

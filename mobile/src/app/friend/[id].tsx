@@ -7,12 +7,12 @@ import { Alert, Pressable, View } from "react-native"
 
 import { Avatar } from "@/components/avatar"
 import { useSheetAction } from "@/components/bottom-sheet-modal"
-import { Button } from "@/components/button"
+import { Button, ButtonSkeleton } from "@/components/button"
 import { ConvertedAmount } from "@/components/conversion/converted-amount"
 import { Divider } from "@/components/divider"
 import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
-import { ExpenseRow } from "@/components/expense-row"
+import { ExpenseRow, ExpenseRowSkeleton } from "@/components/expense-row"
 import { ScreenHeader } from "@/components/header"
 import { HeaderAction } from "@/components/header-action"
 import { Money } from "@/components/money"
@@ -20,7 +20,7 @@ import { FriendFormSheet } from "@/components/people/friend-form-sheet"
 import { Sheet } from "@/components/people/sheet"
 import { Screen } from "@/components/screen"
 import { SectionLabel } from "@/components/section-label"
-import { SkeletonList } from "@/components/skeleton"
+import { SkeletonCircle, SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import {
   useDeleteV1FriendsByPersonId,
@@ -39,6 +39,9 @@ import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
 import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
 import { useStackedRows } from "@/theme/layout"
 import { useTheme } from "@/theme/use-theme"
+
+const BALANCE_AVATAR_SIZE = 48
+const EXPENSE_SKELETON_ROWS = [0, 1] as const
 
 export default function FriendScreen() {
   const router = useRouter()
@@ -172,7 +175,27 @@ export default function FriendScreen() {
         title={person?.name ?? "Friend"}
       />
 
-      {balanceQuery.isLoading ? <SkeletonList rows={3} /> : null}
+      {balanceQuery.isLoading ? (
+        <View style={{ gap: 10 }}>
+          <View
+            style={{
+              alignItems: stacked ? "flex-start" : "center",
+              flexDirection: "row",
+              gap: 12,
+            }}
+          >
+            <SkeletonCircle size={BALANCE_AVATAR_SIZE} />
+            <View style={{ flex: 1, gap: 3 }}>
+              <SkeletonText width="75%" />
+              <SkeletonText variant="caption" width="50%" />
+            </View>
+          </View>
+
+          <SkeletonText variant="small" width="70%" />
+
+          <ButtonSkeleton />
+        </View>
+      ) : null}
 
       {error ? (
         <ErrorNotice message={describeError(error)} onRetry={refresh.retry} />
@@ -193,7 +216,7 @@ export default function FriendScreen() {
               id={person.id}
               isPlaceholder={person.is_placeholder}
               name={person.name}
-              size={48}
+              size={BALANCE_AVATAR_SIZE}
             />
             <View style={{ flex: 1, gap: 3 }}>
               <AppText variant="body">
@@ -271,7 +294,14 @@ export default function FriendScreen() {
 
       <View>
         <SectionLabel>Expenses</SectionLabel>
-        {expensesQuery.isLoading ? <SkeletonList rows={2} /> : null}
+        {expensesQuery.isLoading
+          ? EXPENSE_SKELETON_ROWS.map((row) => (
+              <View key={`expense-skeleton-${row}`}>
+                {row > 0 ? <Divider /> : null}
+                <ExpenseRowSkeleton showGroup />
+              </View>
+            ))
+          : null}
         {!expensesQuery.isLoading && expenses.length === 0 ? (
           <EmptyState
             body={

@@ -2,11 +2,12 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { View } from "react-native"
 
-import { Button } from "@/components/button"
+import { Button, ButtonSkeleton } from "@/components/button"
 import { CurrencyPicker } from "@/components/currency-picker"
 import { Notice } from "@/components/notice"
+import { SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
-import { TextField } from "@/components/text-field"
+import { TextField, TextFieldSkeleton } from "@/components/text-field"
 import { usePatchV1Me } from "@/generated/api/client"
 import type { MeResponseBody } from "@/generated/api/model"
 import { describeError } from "@/lib/errors"
@@ -17,7 +18,7 @@ import {
 } from "@/lib/settings-profile"
 import { useStackedRows } from "@/theme/layout"
 
-import { SettingsBlock, SettingsGroup } from "./rows"
+import { SettingsBlock, SettingsGroup, SettingsGroupSkeleton } from "./rows"
 
 export function ProfileForm({ me }: { me: MeResponseBody }) {
   const queryClient = useQueryClient()
@@ -119,6 +120,37 @@ export function ProfileForm({ me }: { me: MeResponseBody }) {
           variant={isDirty ? "primary" : "secondary"}
         />
         {stacked ? null : status}
+      </View>
+    </View>
+  )
+}
+
+export function ProfileFormSkeleton() {
+  return (
+    <View style={{ gap: 20 }}>
+      <SettingsGroup>
+        <SettingsBlock>
+          <View style={{ gap: 6 }}>
+            <TextFieldSkeleton label={40} />
+            <SkeletonText variant="caption" width="70%" />
+          </View>
+          <View style={{ gap: 6 }}>
+            <TextFieldSkeleton label={104} />
+            <SkeletonText variant="caption" width="60%" />
+          </View>
+        </SettingsBlock>
+      </SettingsGroup>
+
+      <SettingsGroupSkeleton title={40}>
+        <SettingsBlock gap={6}>
+          <SkeletonText variant="body" width="55%" />
+          <SkeletonText variant="caption" width="80%" />
+        </SettingsBlock>
+      </SettingsGroupSkeleton>
+
+      <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
+        <ButtonSkeleton width={142} />
+        <SkeletonText variant="caption" width={120} />
       </View>
     </View>
   )

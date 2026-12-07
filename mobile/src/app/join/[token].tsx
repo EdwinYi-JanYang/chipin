@@ -2,15 +2,19 @@ import { Ionicons } from "@expo/vector-icons"
 import { useQueryClient } from "@tanstack/react-query"
 import { useLocalSearchParams, useRouter } from "expo-router"
 import { useEffect, useState } from "react"
+import type { ViewStyle } from "react-native"
 import { Pressable, View } from "react-native"
 import { Avatar } from "@/components/avatar"
-import { Button } from "@/components/button"
+import { Button, ButtonSkeleton } from "@/components/button"
 import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
-import { GroupKindIcon } from "@/components/groups/group-kind-icon"
+import {
+  GroupKindIcon,
+  GroupKindIconSkeleton,
+} from "@/components/groups/group-kind-icon"
 import { ScreenHeader } from "@/components/header"
 import { Screen } from "@/components/screen"
-import { SkeletonList } from "@/components/skeleton"
+import { SkeletonCircle, SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import {
   useGetV1Groups,
@@ -31,6 +35,19 @@ import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
 
 const NEW_PERSON = "new"
+const CLAIM_OPTION_FRAME: ViewStyle = {
+  alignItems: "center",
+  borderRadius: radii.control,
+  borderWidth: 1,
+  flexDirection: "row",
+  gap: 10,
+  minHeight: 60,
+  paddingHorizontal: 12,
+  paddingVertical: 10,
+}
+const CLAIM_RADIO_SIZE = 20
+const CLAIM_AVATAR_SIZE = 30
+const CLAIM_SKELETON_ROWS = [0, 1] as const
 
 const ClaimOption = ({
   active,
@@ -55,37 +72,35 @@ const ClaimOption = ({
       accessibilityState={{ checked: active }}
       onPress={onPress}
       style={({ pressed }) => ({
-        alignItems: "center",
+        ...CLAIM_OPTION_FRAME,
         backgroundColor: active ? colors.accentSoft : colors.card,
         borderColor: active ? colors.accent : colors.border,
-        borderRadius: radii.control,
-        borderWidth: 1,
-        flexDirection: "row",
-        gap: 10,
-        minHeight: 60,
         opacity: pressed ? 0.7 : 1,
-        paddingHorizontal: 12,
-        paddingVertical: 10,
       })}
     >
       <Ionicons
         color={active ? colors.accent : colors.muted}
         name={active ? "radio-button-on" : "radio-button-off"}
-        size={20}
+        size={CLAIM_RADIO_SIZE}
       />
       {person ? (
-        <Avatar id={person.id} isPlaceholder name={person.name} size={30} />
+        <Avatar
+          id={person.id}
+          isPlaceholder
+          name={person.name}
+          size={CLAIM_AVATAR_SIZE}
+        />
       ) : icon ? (
         <View
           style={{
             alignItems: "center",
             borderColor: colors.border,
-            borderRadius: 15,
+            borderRadius: CLAIM_AVATAR_SIZE / 2,
             borderStyle: "dashed",
             borderWidth: 1,
-            height: 30,
+            height: CLAIM_AVATAR_SIZE,
             justifyContent: "center",
-            width: 30,
+            width: CLAIM_AVATAR_SIZE,
           }}
         >
           <Ionicons color={colors.muted} name="person-add" size={14} />
@@ -100,6 +115,27 @@ const ClaimOption = ({
         </AppText>
       </View>
     </Pressable>
+  )
+}
+
+const ClaimOptionSkeleton = () => {
+  const { colors } = useTheme()
+
+  return (
+    <View
+      style={{
+        ...CLAIM_OPTION_FRAME,
+        backgroundColor: colors.card,
+        borderColor: colors.border,
+      }}
+    >
+      <SkeletonCircle size={CLAIM_RADIO_SIZE} />
+      <SkeletonCircle size={CLAIM_AVATAR_SIZE} />
+      <View style={{ flex: 1 }}>
+        <SkeletonText variant="small" width="45%" />
+        <SkeletonText variant="caption" width="65%" />
+      </View>
+    </View>
   )
 }
 
@@ -172,7 +208,8 @@ export default function JoinTokenScreen() {
   }
 
   const signedInAs = me?.email ?? me?.name ?? "your ChipIn account"
-  const isLoading = inviteQuery.isLoading || groupsQuery.isLoading
+  const isLoading =
+    inviteQuery.isLoading || groupsQuery.isLoading || meQuery.isLoading
   const notFound =
     inviteQuery.data?.status === 404 || isNotFoundError(inviteQuery.error)
   const loadError = inviteQuery.error && !notFound ? inviteQuery.error : null
@@ -181,7 +218,27 @@ export default function JoinTokenScreen() {
     <Screen>
       <ScreenHeader onBack={leave} title="Join a group" />
 
-      {isLoading ? <SkeletonList rows={2} /> : null}
+      {isLoading && !notFound && !loadError ? (
+        <>
+          <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
+            <GroupKindIconSkeleton size="lg" />
+            <View style={{ flex: 1 }}>
+              <SkeletonText variant="title" width="70%" />
+              <SkeletonText variant="small" width="40%" />
+            </View>
+          </View>
+          <View style={{ gap: 12 }}>
+            <View style={{ gap: 8 }}>
+              <SkeletonText variant="body" width="60%" />
+              <SkeletonText variant="small" width="85%" />
+              {CLAIM_SKELETON_ROWS.map((row) => (
+                <ClaimOptionSkeleton key={`claim-skeleton-${row}`} />
+              ))}
+            </View>
+            <ButtonSkeleton />
+          </View>
+        </>
+      ) : null}
 
       {notFound ? (
         <EmptyState
@@ -202,7 +259,7 @@ export default function JoinTokenScreen() {
         />
       ) : null}
 
-      {group ? (
+      {!isLoading && group ? (
         <>
           <View style={{ alignItems: "center", flexDirection: "row", gap: 12 }}>
             <GroupKindIcon kind={group.kind} size="lg" />

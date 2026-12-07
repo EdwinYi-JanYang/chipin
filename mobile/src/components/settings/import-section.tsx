@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query"
 import { useState } from "react"
 import { Pressable, View } from "react-native"
 
-import { Button } from "@/components/button"
+import { Button, ButtonSkeleton } from "@/components/button"
 import { ErrorNotice } from "@/components/error-notice"
+import { SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
-import { TextField } from "@/components/text-field"
+import { TextField, TextFieldSkeleton } from "@/components/text-field"
 import type { GroupBody, ImportPreviewBody } from "@/generated/api/model"
 import { describeError } from "@/lib/errors"
 import {
@@ -28,7 +29,7 @@ import {
   pickSplitwiseCsv,
   previewSplitwiseCsv,
 } from "./import-api"
-import { SettingsBlock, SettingsGroup } from "./rows"
+import { SettingsBlock, SettingsGroup, SettingsGroupSkeleton } from "./rows"
 
 type Busy = "import" | "preview" | null
 
@@ -320,5 +321,22 @@ export function ImportSection({
         visible={mappingColumn !== null}
       />
     </>
+  )
+}
+
+export function ImportSectionSkeleton() {
+  return (
+    <SettingsGroupSkeleton title={132}>
+      <SettingsBlock>
+        <TextFieldSkeleton label={72} />
+        <View style={{ gap: 6 }}>
+          <ButtonSkeleton />
+          <View>
+            <SkeletonText variant="caption" width="100%" />
+            <SkeletonText variant="caption" width="60%" />
+          </View>
+        </View>
+      </SettingsBlock>
+    </SettingsGroupSkeleton>
   )
 }

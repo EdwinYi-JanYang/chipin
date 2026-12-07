@@ -1,8 +1,15 @@
 import { Pressable, View } from "react-native"
 
+import { SkeletonBlock } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
+
+const SEGMENT_HEIGHT = 44
+const EQUAL_GAP = 4
+const PILL_GAP = 6
+const EQUAL_PADDING = 6
+const PILL_PADDING = 14
 
 export function Segmented<T extends string>({
   equal = false,
@@ -23,7 +30,7 @@ export function Segmented<T extends string>({
       style={{
         flexDirection: "row",
         flexWrap: equal ? "nowrap" : "wrap",
-        gap: equal ? 4 : 6,
+        gap: equal ? EQUAL_GAP : PILL_GAP,
       }}
     >
       {options.map((option) => {
@@ -45,9 +52,9 @@ export function Segmented<T extends string>({
               borderWidth: 1,
               flex: equal ? 1 : undefined,
               justifyContent: "center",
-              minHeight: 44,
+              minHeight: SEGMENT_HEIGHT,
               opacity: pressed ? 0.65 : 1,
-              paddingHorizontal: equal ? 6 : 14,
+              paddingHorizontal: equal ? EQUAL_PADDING : PILL_PADDING,
             })}
           >
             <AppText
@@ -61,6 +68,18 @@ export function Segmented<T extends string>({
           </Pressable>
         )
       })}
+    </View>
+  )
+}
+
+export function SegmentedSkeleton({ segments }: { segments: number }) {
+  return (
+    <View style={{ flexDirection: "row", gap: EQUAL_GAP }}>
+      {Array.from({ length: segments }, (_, index) => index).map((slot) => (
+        <View key={`segment-skeleton-${slot}`} style={{ flex: 1 }}>
+          <SkeletonBlock height={SEGMENT_HEIGHT} radius={radii.pill} />
+        </View>
+      ))}
     </View>
   )
 }

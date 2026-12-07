@@ -1,5 +1,6 @@
 import type { ComponentRef, RefObject } from "react"
 import type {
+  DimensionValue,
   KeyboardTypeOptions,
   StyleProp,
   TextInputProps,
@@ -9,7 +10,13 @@ import { StyleSheet, TextInput, View } from "react-native"
 import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
 
+import { SkeletonBlock, SkeletonText } from "./skeleton"
 import { AppText } from "./text"
+
+export const FIELD_HEIGHT = 50
+export const FIELD_HEIGHT_MONO = 52
+
+const LABEL_GAP = 6
 
 export function TextField({
   autoCapitalize = "none",
@@ -65,7 +72,7 @@ export function TextField({
   const { colors, fonts } = useTheme()
 
   return (
-    <View style={[{ gap: 6 }, style]}>
+    <View style={[{ gap: LABEL_GAP }, style]}>
       <AppText tone="muted" variant="small">
         {label}
       </AppText>
@@ -77,7 +84,7 @@ export function TextField({
           borderRadius: radii.control,
           borderWidth: 1,
           flexDirection: "row",
-          minHeight: mono ? 52 : 50,
+          minHeight: mono ? FIELD_HEIGHT_MONO : FIELD_HEIGHT,
           paddingHorizontal: 14,
         }}
       >
@@ -127,6 +134,24 @@ export function TextField({
           {hint}
         </AppText>
       ) : null}
+    </View>
+  )
+}
+
+export function TextFieldSkeleton({
+  label,
+  mono = false,
+}: {
+  label?: DimensionValue
+  mono?: boolean
+}) {
+  return (
+    <View style={{ gap: LABEL_GAP }}>
+      {label ? <SkeletonText variant="small" width={label} /> : null}
+      <SkeletonBlock
+        height={mono ? FIELD_HEIGHT_MONO : FIELD_HEIGHT}
+        radius={radii.control}
+      />
     </View>
   )
 }

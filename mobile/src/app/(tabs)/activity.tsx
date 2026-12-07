@@ -8,13 +8,16 @@ import { useCallback, useRef } from "react"
 import { Alert, FlatList, Pressable, View } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
 
-import { ActivityRow } from "@/components/activity/activity-row"
-import { Divider } from "@/components/divider"
+import {
+  ActivityRow,
+  ActivityRowSkeleton,
+} from "@/components/activity/activity-row"
 import { EmptyState } from "@/components/empty-state"
 import { ErrorNotice } from "@/components/error-notice"
 import { ScreenHeader } from "@/components/header"
+import { ListCard } from "@/components/list-card"
 import { contentColumn } from "@/components/screen"
-import { SkeletonList } from "@/components/skeleton"
+import { SkeletonText } from "@/components/skeleton"
 import { AppText } from "@/components/text"
 import {
   getGetV1ActivityQueryKey,
@@ -32,8 +35,32 @@ import { describeError } from "@/lib/errors"
 import { pluralize } from "@/lib/plural"
 import { usePullToRefresh } from "@/lib/use-pull-to-refresh"
 import { useScreenSubscribed } from "@/lib/use-screen-subscribed"
-import { radii } from "@/theme/tokens"
 import { useTheme } from "@/theme/use-theme"
+
+const SKELETON_DAYS = [
+  { id: "today", lines: [0, 1, 2] },
+  { id: "yesterday", lines: [0, 1] },
+] as const
+const DAY_LABEL_WIDTH = 90
+
+function ActivityFeedSkeleton() {
+  return (
+    <View style={{ gap: 18 }}>
+      {SKELETON_DAYS.map((day) => (
+        <View key={`activity-day-skeleton-${day.id}`} style={{ gap: 8 }}>
+          <SkeletonText variant="small" width={DAY_LABEL_WIDTH} />
+          <ListCard>
+            {day.lines.map((line) => (
+              <ActivityRowSkeleton
+                key={`activity-skeleton-${day.id}-${line}`}
+              />
+            ))}
+          </ListCard>
+        </View>
+      ))}
+    </View>
+  )
+}
 
 export default function ActivityScreen() {
   const router = useRouter()
@@ -173,7 +200,7 @@ export default function ActivityScreen() {
         keyExtractor={(day) => day.key}
         ListEmptyComponent={
           activityQuery.isLoading || meQuery.isLoading ? (
-            <SkeletonList rows={4} />
+            <ActivityFeedSkeleton />
           ) : error ? (
             <ErrorNotice
               message={describeError(error)}
@@ -255,27 +282,17 @@ export default function ActivityScreen() {
             <AppText tone="muted" variant="small">
               {day.label}
             </AppText>
-            <View
-              style={{
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                borderRadius: radii.card,
-                borderWidth: 1,
-                overflow: "hidden",
-              }}
-            >
-              {day.activities.map((activity, index) => (
-                <View key={activity.id}>
-                  {index > 0 ? <Divider /> : null}
-                  <ActivityRow
-                    activity={activity}
-                    defaultCurrency={defaultCurrency}
-                    meId={meId}
-                    onPress={open}
-                  />
-                </View>
+            <ListCard>
+              {day.activities.map((activity) => (
+                <ActivityRow
+                  activity={activity}
+                  defaultCurrency={defaultCurrency}
+                  key={activity.id}
+                  meId={meId}
+                  onPress={open}
+                />
               ))}
-            </View>
+            </ListCard>
           </View>
         )}
       />
