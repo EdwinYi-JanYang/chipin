@@ -47,6 +47,10 @@ type Input struct {
 	GroupID  uuid.UUID
 	PersonID uuid.UUID
 	Currency money.Currency
+	// Date is the date the conversion's ledger rows carry. It must be within one
+	// day of the service clock's UTC date, or Create returns
+	// domainconversion.ErrInvalidDate; the zero value means the UTC date.
+	Date time.Time
 }
 
 // Leg is one person's balance in the scope and what it becomes in the target
